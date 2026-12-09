@@ -1,13 +1,16 @@
-"""room.firstrun: the five steps a machine with no installer needs, each idempotent and each refusing rather than guessing.
+"""room.firstrun: the six steps a machine with no installer needs, each idempotent and each refusing rather than guessing.
 
     python -m unittest room.tests.test_firstrun
 
-No switchboard starts and no vendor config is touched: the starter, the canon prover and vendor_mcp.run are injected. The
-app root and the flags file live in a temp dir, so the real %LOCALAPPDATA% is never written.
+No switchboard starts, no vendor config is touched and no real profile is read: LOCALAPPDATA points into a temp dir, and
+the starter, the canon prover, room.init and vendor_mcp.run are injected. The machine's own files are never written.
 """
+import json
+import os
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 from room import firstrun
 
@@ -20,12 +23,81 @@ class Base(unittest.TestCase):
         self.app = self.root / "app"
         self.flags = self.root / "switchboard_secret" / "flags.json"
         self.calls = []
+        # A bare machine: machine_config.path() and registry.machine_path() both point inside the temp dir.
+        self._env = mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "data")})
+        self._env.start()
+        self.addCleanup(self._env.stop)
+        os.environ.pop("ROOM_MACHINE_CONFIG", None)
+
+    def seed(self, *a, **k):
+        self.calls.append(("profile", a))
+        return {"action": "seeded", "steps": []}
+
+    def machine(self):
+        from room import registry
+        return registry.machine_path()
 
     def run_it(self, **kw):
+        kw.setdefault("universal", str(self.root / "universal"))
+        kw.setdefault("docs", ["RULES.md"])
+        kw.setdefault("profile_run", self.seed)
         kw.setdefault("vendor_run", lambda vendors, python, forwarder, flag: {n: "unchanged" for n in vendors})
         kw.setdefault("starter", lambda app_root, repo, dry_run=False: "already up")
         kw.setdefault("prover", lambda: "tsar")
         return firstrun.run(self.root / "repo", self.app, self.flags, **kw)
+
+
+class TheProfile(Base):
+    def test_a_machine_with_no_profile_is_seeded_before_anything_else(self):
+        report = self.run_it()
+        self.assertEqual(report["profile"], "seeded")
+        self.assertEqual(self.calls[0][0], "profile")
+        self.assertEqual(self.calls[0][1][0], str(self.root / "universal"))
+        self.assertEqual(self.calls[0][1][1], str(self.root / "repo"))
+        self.assertEqual(self.calls[0][1][2], ["RULES.md"])
+
+    def test_a_bare_machine_with_no_docs_refuses_and_names_room_init(self):
+        with self.assertRaisesRegex(firstrun.FirstRunError, "room.init"):
+            self.run_it(universal=None, docs=None)
+        self.assertEqual(self.calls, [])                      # nothing else ran
+        self.assertFalse(self.flags.exists())
+
+    def test_a_machine_already_seeded_is_left_alone(self):
+        path = self.machine()
+        path.parent.mkdir(parents=True)
+        path.write_text('{"version": 1, "rooms": {}}')
+        (path.parent / "config.json").write_text("{}")
+        report = self.run_it()
+        self.assertEqual(report["profile"], "already seeded")
+        self.assertEqual(self.calls, [])                      # room.init was never called
+
+    def test_a_half_seeded_machine_refuses_by_name(self):
+        from room import init
+        path = self.machine()
+        path.parent.mkdir(parents=True)
+        path.write_text('{"version": 1, "rooms": {}}')
+        (path.parent / "flags.json").write_text("{}")
+
+        def refuses(*a, **k):
+            raise init.InitError("check", "flags.json already exists; init seeds a fresh machine only")
+
+        with self.assertRaisesRegex(firstrun.FirstRunError, "never repaired in place"):
+            self.run_it(profile_run=refuses)
+
+    def test_the_secret_flags_path_is_the_one_resolve_names(self):
+        from room import resolve
+        self.assertEqual(firstrun.secret_flags_path(), resolve.switchboard_secret_dir() / "flags.json")
+
+    def test_the_bundled_room_trigger_can_be_armed_with_the_profile(self):
+        seen = {}
+
+        def fake(universal, product, docs, bundled=False):
+            seen.update(universal=universal, product=product, docs=docs, bundled=bundled)
+
+        report = self.run_it(bundled=True, profile_run=fake)
+        self.assertEqual(report["profile"], "seeded")
+        self.assertTrue(seen["bundled"], "room.init's eighth file is what gives a fresh machine a room to register")
+        self.assertEqual(seen["product"], str(self.root / "repo"))
 
 
 class TheForwarder(Base):
@@ -61,7 +133,6 @@ class TheCanonFlag(Base):
         self.flags.write_text('{"letters": true, "canon": false}')
         self.assertEqual(firstrun.enable_canon(self.flags), "written")
         self.assertEqual(firstrun.enable_canon(self.flags), "unchanged")
-        import json
         self.assertEqual(json.loads(self.flags.read_text()), {"letters": True, "canon": True})
 
     def test_a_file_it_cannot_trust_refuses_by_name(self):
@@ -116,15 +187,20 @@ class TheOrder(Base):
         self.assertEqual(report["vendors"], {"claude": "not written (dry run)", "codex": "not written (dry run)"})
 
 
-class TheSwitchboard(Base):
-    def test_a_listening_port_is_left_alone(self):
-        self.assertEqual(firstrun.listening(port=1), False)     # nothing binds 1 as an unprivileged process
+class TheBareMachine(unittest.TestCase):
+    def test_the_module_imports_with_no_profile_at_all(self):
+        """The bug this pins: firstrun imported resolve/spawn, which import room.config, which needs the registry it creates."""
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run([sys.executable, "-c", "import room.firstrun"],
+                                  env={**os.environ, "LOCALAPPDATA": tmp}, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-800:])
 
 
 class TheProductDirs(unittest.TestCase):
     def test_posix_uses_the_platform_data_dir_not_the_windows_home_shape(self):
         """First run measured this: switchboard_secret under ~/AppData/Local while install used ~/Library/Application Support."""
-        import os
         import sys
         from room import resolve, userdirs
         if sys.platform == "win32":

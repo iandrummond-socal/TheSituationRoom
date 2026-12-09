@@ -1,15 +1,22 @@
 """room.firstrun: what a machine with no Setup.exe needs before a chair can boot (macOS has no installer).
 
-    python -m room.firstrun [--yes] [--vendors claude,codex] [--dry-run] [--app-root DIR]
+    python -m room.firstrun [--yes] [--universal DIR --universal-docs NAME.md ...]
+                            [--vendors claude,codex] [--dry-run] [--app-root DIR]
 
-Five steps, each idempotent and each saying what it did:
+Six steps, each idempotent and each saying what it did:
 
+    0. the profile      room.init's seven files, only on a machine that has none (it never merges or repairs)
     1. <app root>/python.txt        the interpreter every launcher and MCP entry names (room.install's own file)
     2. <app root>/canon_stdio.py    the canon forwarder, from THIS clone (room.install publishes the installed one; there is
                                     no install root on a machine this has not run on)
     3. switchboard flags            `canon: true`, merged into the owner's file and never guessed over
     4. the switchboard              started detached and PROVED: POST /mcp answers initialize as server `tsar`
     5. the `tsar` entry             written for each selected vendor by room.vendor_mcp, which reads it back
+
+🔴 This module imports only what can load with NO profile: room.init, room.flags, room.install, room.vendor_mcp. resolve
+and spawn both import room.config, which binds a room home at import and therefore needs the registry step 0 writes — so
+the secret folder is spelled here (a test pins it to resolve's) and the detach is four lines (spawn's own, repeated).
+A first run that cannot start until the thing it creates exists is not a first run.
 
 Nothing is written to a vendor config unless the person said yes: `--yes`, or a typed yes on a terminal. A machine that
 already has the right files is left alone. The canon proof comes BEFORE the entries, so a broken switchboard never leaves
@@ -25,21 +32,40 @@ import json
 import os
 import pathlib
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 
 from . import flags as flag_file
-from . import install, resolve, spawn, vendor_mcp
+from . import init, install, vendor_mcp
 
 PORT = int(os.environ.get("SWITCHBOARD_PORT", "8780"))          # switchboard_port.PORT, read here so firstrun imports no server
 PROVE_TIMEOUT_S = 20.0
 VENDOR_DEFAULT = ("claude", "codex")
+# spawn's own detach, repeated: spawn imports config, which needs the profile step 0 writes.
+DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW = 0x00000008, 0x00000200, 0x08000000
 
 
 class FirstRunError(RuntimeError):
     """A refusal or a failed step, worded for the person. Nothing after the failing step runs."""
+
+
+def _local_appdata():
+    """LOCALAPPDATA as the platform spells it: room/userdirs binds it at `import room`, so a caller that imported this module
+    already has it. Repeated here only because the message must name a folder, not a variable."""
+    base = os.environ.get("LOCALAPPDATA")
+    if not base:
+        raise FirstRunError("LOCALAPPDATA is not set and this platform has no default for it")
+    return base
+
+
+def secret_flags_path():
+    """The switchboard's flags file, in resolve.switchboard_secret_dir()'s spelling (realpath included: macOS /var is a
+    symlink to /private/var, and two spellings of one folder are how the profile ended up in two places). resolve imports
+    config, which needs a profile; a test pins this to resolve's answer on a seeded machine."""
+    return pathlib.Path(os.path.realpath(_local_appdata())) / "TSaR" / "switchboard_secret" / flag_file.FILE
 
 
 def forwarder_text(repo):
@@ -52,6 +78,28 @@ def forwarder_text(repo):
             f"sys.path.insert(0, REPO)\n\n"
             f"from room.canon_stdio import main  # noqa: E402\n\n"
             f"raise SystemExit(main())\n")
+
+
+def seed_profile(universal, docs, product_root, dry_run=False, init_run=None, bundled=False):
+    """-> "seeded" | "already seeded". A machine with neither file gets room.init's seven; a machine with any of them and
+    not the rest refuses by name, because init never merges or repairs (its own rule, not this module's). `bundled` arms
+    the product's own room trigger, so the switchboard has one room to register on this clone."""
+    from . import machine_config, registry
+    init_run = init_run or init.run
+    seeded = machine_config.path().is_file() and registry.machine_path().is_file()
+    if seeded:
+        return "already seeded"
+    if not universal or not docs:
+        raise FirstRunError("this machine has no profile yet, and a profile needs the person's own universal docs: pass "
+                            "--universal <folder> --universal-docs <name.md>, or run `python -m room.init` with them")
+    if dry_run:
+        return "seeded"
+    try:
+        init_run(str(universal), str(product_root), docs, bundled=bundled)
+    except init.InitError as exc:
+        raise FirstRunError(f"the profile was not seeded ({exc}); a machine that already holds some of room.init's files "
+                            "is never repaired in place") from None
+    return "seeded"
 
 
 def enable_canon(path, dry_run=False):
@@ -140,6 +188,31 @@ def prove_canon(port=PORT, timeout=PROVE_TIMEOUT_S):
                         f"{f' ({last})' if last else ''}; canon is off or the switchboard is not up")
 
 
+def _detached(argv, log, env=None):
+    """spawn._launch_headless's shape, without importing spawn: a new session on POSIX, creation flags on Windows."""
+    with open(log, "ab") as stream:
+        if sys.platform == "win32":
+            return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream, close_fds=True, env=env,
+                                    creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream, close_fds=True, env=env,
+                                start_new_session=True)
+
+
+def switchboard_env(product_root):
+    """The switchboard's environment. On a machine with no profile the registry has no row, and room/config.py binds
+    ROOM_HOME at import from that row — so the switchboard cannot boot before a room exists (measured 12-9: `room 'tsar'
+    has no row`). Give it the dev room's default home; once a row exists, ROOM_HOME is left alone and the row answers."""
+    env = {**os.environ, "PYTHONPATH": str(product_root)}
+    if not env.get("ROOM_HOME"):
+        from . import registry
+        project = env.get("ROOM_ID", "tsar")
+        try:
+            registry.stored(project)
+        except registry.RegistryError:
+            env["ROOM_HOME"] = str(registry.default_home(project))
+    return env
+
+
 def start_switchboard(app_root, product_root, dry_run=False, port=PORT):
     """-> "already up" | "started". A fresh start is detached, logs beside the app root, and is proved by the caller."""
     if listening(port):
@@ -148,24 +221,25 @@ def start_switchboard(app_root, product_root, dry_run=False, port=PORT):
         return "started"
     argv = [sys.executable, "-m", "room.switchboard"]
     try:
-        # PYTHONPATH rather than a cwd: _launch_headless takes an environment and detaches the same way on both platforms.
-        spawn._launch_headless(argv, pathlib.Path(app_root) / "switchboard.log",
-                               env={**os.environ, "PYTHONPATH": str(product_root)})
+        _detached(argv, pathlib.Path(app_root) / "switchboard.log", env=switchboard_env(product_root))
     except OSError as exc:
         raise FirstRunError(f"the switchboard would not start: {exc}") from exc
     return "started"
 
 
 def run(repo, app_root=None, secret_flags=None, vendors=VENDOR_DEFAULT, dry_run=False, replace_forwarder=False,
-        replace_python=False, vendor_run=None, starter=None, prover=None):
+        replace_python=False, universal=None, docs=None, vendor_run=None, starter=None, prover=None, profile_run=None,
+        bundled=False):
     """-> the report. Raises FirstRunError before any vendor write when a step it depends on failed."""
     repo = pathlib.Path(repo)
+    out = {"app_root": str(app_root) if app_root else None, "dry_run": dry_run}
+    out["profile"] = seed_profile(universal, docs, repo, dry_run, profile_run, bundled)      # step 0: a bare machine gets a profile
     app_root = pathlib.Path(app_root or install.default_root())
-    secret_flags = pathlib.Path(secret_flags or (resolve.switchboard_secret_dir() / flag_file.FILE))
+    out["app_root"] = str(app_root)
+    secret_flags = pathlib.Path(secret_flags or secret_flags_path())
     vendor_run = vendor_run or vendor_mcp.run
     starter = starter or start_switchboard
     prover = prover or prove_canon
-    out = {"app_root": str(app_root), "dry_run": dry_run}
     python_file = app_root / "python.txt"
     out["python"] = write_text(python_file, str(sys.executable) + "\n", dry_run, replace=replace_python)
     if out["python"] == "different":
@@ -196,6 +270,10 @@ def main(argv=None):
     parser.add_argument("--app-root")
     parser.add_argument("--secret-flags")
     parser.add_argument("--repo", help="the clone to run canon from (default: this checkout)")
+    parser.add_argument("--universal", help="the folder of the person's universal docs (a machine with no profile only)")
+    parser.add_argument("--universal-docs", nargs="+", metavar="NAME.md")
+    parser.add_argument("--bundled-room", action="store_true",
+                        help="on a machine with no profile, also arm the product's own room trigger")
     parser.add_argument("--replace-forwarder", action="store_true")
     parser.add_argument("--replace-python", action="store_true")
     args = parser.parse_args(argv)
@@ -209,7 +287,7 @@ def main(argv=None):
         if not args.dry_run:
             vendor_mcp.signed_in(args.yes, sys.stdin, sys.stdout)      # the same yes as vendor_mcp's own step
         report = run(repo, args.app_root, args.secret_flags, vendors, args.dry_run, args.replace_forwarder,
-                     args.replace_python)
+                     args.replace_python, args.universal, args.universal_docs, bundled=args.bundled_room)
     except (FirstRunError, vendor_mcp.VendorError) as exc:
         print(f"firstrun: {exc}", file=sys.stderr)
         return 1

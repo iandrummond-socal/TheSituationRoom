@@ -144,20 +144,32 @@ is the first-run work below, now measured rather than assumed.
 
 ## First run (`room/firstrun.py`)
 
-`python -m room.firstrun` is the macOS first run. Five steps, each idempotent, each printed:
+`python -m room.firstrun` is the macOS first run. Six steps, each idempotent, each printed:
 
 | Step | What it writes | Where |
 |---|---|---|
+| profile | room.init's seven files, plus the bundled-room trigger with `--bundled-room` | `<data>/TSaR/machine/` |
 | interpreter | `python.txt` | `<data>/TSaR/app/python.txt` |
 | forwarder | `canon_stdio.py`, importing this clone by absolute path | `<data>/TSaR/app/canon_stdio.py` |
 | canon flag | `{"canon": true}`, merged into the owner's flags | `<data>/TSaR/switchboard_secret/flags.json` |
 | switchboard | started detached, log beside the app root | `127.0.0.1:8780` |
 | vendor entries | `tsar` for Claude (through its CLI) and Codex (append-only) | the person's own configs |
 
+Step 0 is `room.init` and only runs on a machine that has no profile; it needs the person's own
+universal docs (`--universal`, `--universal-docs`), because init authors none. With
+`--bundled-room` it also writes the product's own room trigger, so the switchboard registers one
+room on this clone (paused, as the product intends).
+
 It refuses rather than guesses: a `python.txt` naming another interpreter, a forwarder that is
-not the clone's, a flags file it cannot trust, or a canon route that does not answer all stop
-it before any vendor write. The canon proof happens **before** the entries, so a broken
-switchboard never leaves a vendor pointing at nothing.
+not the clone's, a flags file it cannot trust, a half-seeded machine, or a canon route that does
+not answer all stop it before any vendor write. The canon proof happens **before** the entries,
+so a broken switchboard never leaves a vendor pointing at nothing.
+
+`firstrun` imports only what can load with no profile (`room.init`, `room.flags`, `room.install`,
+`room.vendor_mcp`). `resolve` and `spawn` both import `room.config`, which binds `ROOM_HOME` from
+a registry row — a first run that cannot start until the thing it creates exists is not a first
+run, so the secret folder is spelled there (a test pins it to `resolve`'s) and the detach is four
+lines (spawn's own, repeated).
 
 Receipts, on this machine:
 
@@ -178,6 +190,44 @@ $ python3 -m room.firstrun --yes           # the second run changes nothing
 `claude mcp get tsar` then shows `Type: stdio`, `Command: <python>`, and the forwarder; the
 Codex table reads `[mcp_servers.tsar]` with the same pair. `canon: "tsar"` is the switchboard's
 own `initialize` answer, read back by `firstrun` rather than assumed.
+
+### From nothing: a fresh clone and a fresh machine
+
+A copy of the clone with its own `HOME`, data dir and switchboard port, run once:
+
+```text
+$ HOME=/tmp/clonehome LOCALAPPDATA=/tmp/clonemachine/data SWITCHBOARD_PORT=8791 \
+  python3 -m room.firstrun --yes --bundled-room --repo /tmp/cloneprobe \
+      --universal /tmp/clonemachine/universal --universal-docs RULES.md
+{"profile": "seeded", "python": "written", "forwarder": "written", "canon_flag": "unchanged",
+ "switchboard": "started", "canon": "tsar",
+ "vendors": {"claude": "written", "codex": "written"}}
+```
+
+The switchboard then registered the product's room on that clone, paused:
+
+```json
+"cloneprobe": {"display_name": "TSaR", "project_dir": "/tmp/cloneprobe", "port": 8788,
+               "room_home": "/tmp/clonemachine/data/TSaR/rooms/cloneprobe",
+               "canon_foundation": "/tmp/cloneprobe/canon/foundation"}
+```
+
+and the room boots and serves from nothing:
+
+```text
+$ python3 -m room --room cloneprobe
+boot 3fa34223f077 +0.137s: serve_forever committed
+$ curl -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/     # 200
+```
+
+Two defects this exposed, both fixed:
+
+- `room/firstrun.py` could not be **imported** on a bare machine at all (`resolve`/`spawn` import
+  `room.config`, which needs the registry first run creates). It imports only profile-free modules
+  now, and a test imports it in a subprocess with an empty `LOCALAPPDATA`.
+- `python -m room.switchboard` refused on a machine whose registry has no rows (`room 'tsar' has no
+  row`), because `config` binds `ROOM_HOME` at import. `firstrun` starts it with the dev room's
+  default home when no row exists, and leaves `ROOM_HOME` alone once one does.
 
 ### A seat the room judges
 
@@ -235,8 +285,12 @@ Once, on a machine that has never run the product:
 
 ```sh
 python3 -m room.firstrun --dry-run     # what it would write
-python3 -m room.firstrun               # asks for a yes, then writes the five steps
+python3 -m room.firstrun --yes --bundled-room \
+    --universal <your rules folder> --universal-docs RULES.md
 ```
+
+`--bundled-room` registers the product's own room on this clone (paused); drop it and create
+your first room from the cockpit instead.
 
 The room needs a machine profile. For a scratch profile:
 
@@ -260,13 +314,12 @@ cd frame-rs && cargo run -- --spawn --project-root ..
 
 Ordered by what a person would hit first:
 
-1. **The rest of first run.** `room/firstrun.py` now does the seat-critical half:
-   the interpreter file, the canon forwarder, the canon flag, the switchboard and
-   both vendor entries. Still Windows-only and still missing: creating a machine
-   profile from nothing (`rooms.json`, `config.json`, canon foundation), starting
-   the switchboard at login (launchd, where the product has a Windows task), and
-   the Rust shell calling first run with the person's consent instead of a
-   terminal command.
+1. **The rest of first run.** `room/firstrun.py` now does all of it on a bare machine: the
+   profile (room.init), the interpreter file, the canon forwarder, the canon flag,
+   the switchboard, the product's own room trigger, and both vendor entries — verified
+   by a fresh clone booting and serving. Still missing: starting the switchboard at
+   login (launchd, where the product has a Windows task), and the Rust shell calling
+   first run with the person's consent instead of a terminal command.
 2. **Vendor seats end to end.** A Claude chair seats and its boot reads are judged
    by the room; a Write lands under the room's rules. Still unmeasured: a
    room-side *deny* reaching a Claude tool call (the chair declined on its own
