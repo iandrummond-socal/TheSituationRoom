@@ -299,3 +299,16 @@ class AStarterDoc(Base):
         import io
         with self.assertRaisesRegex(firstrun.FirstRunError, "--universal"):
             firstrun.prompt_for_docs(io.StringIO("/tmp/rules\n\n"), io.StringIO())
+
+
+class TheDryRunStarter(Base):
+    def test_a_dry_run_plans_the_starter_without_writing_one(self):
+        """--starter-docs --dry-run used to refuse for missing docs: the flag was read inside the not-dry branch."""
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = firstrun.main(["--dry-run", "--starter-docs"])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn('"profile": "seeded"', out.getvalue())
+        self.assertFalse((self.root / "data" / "TSaR" / "universal").exists(), "a dry run writes nothing")

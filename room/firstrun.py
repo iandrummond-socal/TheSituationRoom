@@ -423,10 +423,14 @@ def main(argv=None):
         return 2
     repo = pathlib.Path(args.repo) if args.repo else pathlib.Path(__file__).resolve().parent.parent
     try:
-        if not args.dry_run and not args.universal and not args.universal_docs:
+        if not args.universal and not args.universal_docs:
             if args.starter_docs:
-                args.universal, args.universal_docs = starter_docs(tsar_dir() / "universal")
-            elif sys.stdin.isatty() and sys.stdout.isatty():
+                if args.dry_run:
+                    # A dry run plans the starter, it does not write one: the same answers, no file.
+                    args.universal, args.universal_docs = str(tsar_dir() / "universal"), [STARTER_DOC]
+                else:
+                    args.universal, args.universal_docs = starter_docs(tsar_dir() / "universal")
+            elif not args.dry_run and sys.stdin.isatty() and sys.stdout.isatty():
                 # the shell opens a Terminal for exactly this; Enter offers a starter instead of a dead end
                 args.universal, args.universal_docs = prompt_for_docs(starter_folder=tsar_dir() / "universal")
         if not args.dry_run and any(v in MCP_VENDORS for v in vendors):
