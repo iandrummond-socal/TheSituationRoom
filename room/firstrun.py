@@ -65,11 +65,16 @@ def _local_appdata():
     return base
 
 
+def tsar_dir():
+    """The product's data folder, realpath included: macOS /var is a symlink to /private/var, and two spellings of one
+    folder are how the profile ended up in two places."""
+    return pathlib.Path(os.path.realpath(_local_appdata())) / "TSaR"
+
+
 def secret_flags_path():
-    """The switchboard's flags file, in resolve.switchboard_secret_dir()'s spelling (realpath included: macOS /var is a
-    symlink to /private/var, and two spellings of one folder are how the profile ended up in two places). resolve imports
-    config, which needs a profile; a test pins this to resolve's answer on a seeded machine."""
-    return pathlib.Path(os.path.realpath(_local_appdata())) / "TSaR" / "switchboard_secret" / flag_file.FILE
+    """The switchboard's flags file, in resolve.switchboard_secret_dir()'s spelling. resolve imports config, which needs a
+    profile; a test pins this to resolve's answer on a seeded machine."""
+    return tsar_dir() / "switchboard_secret" / flag_file.FILE
 
 
 def forwarder_text(repo):
@@ -132,17 +137,53 @@ def pin_codex_build(dry_run=False, found=None, pin_run=None):
     return f"pinned {out.get('version')}"
 
 
-def prompt_for_docs(stdin=None, stdout=None):
-    """Ask a person at a terminal for their universal docs, on a machine with no profile. -> (folder, [names]) or raise.
-    room.init authors none of that content; this only asks where theirs is. EOF or an empty answer refuses by name."""
+STARTER_DOC = "RULES.md"
+STARTER_TEXT = """# Rules
+
+This file was written by the first run so the room has somewhere to keep its rules. It is a starter, not
+yours yet: replace the text below with what you actually want every chair to know, or run the first run again
+pointing it at your own folder.
+
+Answer these in your own words, and keep what matters:
+
+- What is this project, in one paragraph?
+- What must a chair never do without asking you?
+- How should a chair talk to you, and how should it commit?
+"""
+
+
+def starter_docs(folder):
+    """Write a starter rules file into `folder` (never over one that exists) and return (folder, [name]).
+    The person is told it is a starter: a chair will read it and say so, which is the honest outcome."""
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / STARTER_DOC
+    if not path.exists():
+        path.write_text(STARTER_TEXT, encoding="utf-8")
+    return str(folder), [STARTER_DOC]
+
+
+def prompt_for_docs(stdin=None, stdout=None, starter_folder=None):
+    """Ask a person at a terminal for their universal docs, on a machine with no profile. -> (folder, [names]).
+    room.init authors none of that content; this asks where theirs is, and offers a starter if they have none."""
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
-    stdout.write("\nThis machine has no profile yet. room.init needs your own universal docs (the rules file a chair is\n"
+    stdout.write("\nThis machine has no profile yet. room.init needs your universal docs (the rules file a chair is\n"
                  "given, in your words) and authors none of them.\n\n")
-    stdout.write("Folder holding them: ")
+    stdout.write("Folder holding them (Enter to have a starter written for you): ")
     stdout.flush()
     folder = (stdin.readline() or "").strip()
     if not folder:
-        raise FirstRunError("no folder was given; run again with --universal <folder> --universal-docs <name.md>")
+        folder = str(starter_folder) if starter_folder else None
+        if not folder:
+            raise FirstRunError("no folder was given; run again with --universal <folder> --universal-docs <name.md>")
+        stdout.write(f"File names (Enter for the starter, {STARTER_DOC}): ")
+        stdout.flush()
+        names = (stdin.readline() or "").split()
+        if names != [STARTER_DOC] and names:
+            return folder, names
+        written, docs = starter_docs(folder)
+        stdout.write(f"A starter {docs[0]} was written in {written}; edit it before a chair relies on it.\n")
+        return written, docs
     stdout.write("File names in it, space separated (for example RULES.md): ")
     stdout.flush()
     names = (stdin.readline() or "").split()
@@ -364,6 +405,8 @@ def main(argv=None):
     parser.add_argument("--app-root")
     parser.add_argument("--secret-flags")
     parser.add_argument("--repo", help="the clone to run canon from (default: this checkout)")
+    parser.add_argument("--starter-docs", action="store_true",
+                        help="write a starter rules file under the product's data folder and use it")
     parser.add_argument("--universal", help="the folder of the person's universal docs (a machine with no profile only)")
     parser.add_argument("--universal-docs", nargs="+", metavar="NAME.md")
     parser.add_argument("--bundled-room", action="store_true",
@@ -380,8 +423,12 @@ def main(argv=None):
         return 2
     repo = pathlib.Path(args.repo) if args.repo else pathlib.Path(__file__).resolve().parent.parent
     try:
-        if not args.dry_run and not args.universal and not args.universal_docs and sys.stdin.isatty() and sys.stdout.isatty():
-            args.universal, args.universal_docs = prompt_for_docs()      # the shell opens a Terminal for exactly this
+        if not args.dry_run and not args.universal and not args.universal_docs:
+            if args.starter_docs:
+                args.universal, args.universal_docs = starter_docs(tsar_dir() / "universal")
+            elif sys.stdin.isatty() and sys.stdout.isatty():
+                # the shell opens a Terminal for exactly this; Enter offers a starter instead of a dead end
+                args.universal, args.universal_docs = prompt_for_docs(starter_folder=tsar_dir() / "universal")
         if not args.dry_run and any(v in MCP_VENDORS for v in vendors):
             vendor_mcp.signed_in(args.yes, sys.stdin, sys.stdout)      # the same yes as vendor_mcp's own step
         report = run(repo, args.app_root, args.secret_flags, vendors, args.dry_run, args.replace_forwarder,

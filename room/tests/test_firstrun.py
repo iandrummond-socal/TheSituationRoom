@@ -274,3 +274,28 @@ class AnOpenCodeOnlyMachine(Base):
                              starter=lambda *a, **k: "already up")
         self.assertEqual(report["vendors"]["claude"], "written")
         self.assertIn("not needed", report["vendors"]["opencode"])
+
+
+class AStarterDoc(Base):
+    def test_it_writes_a_starter_and_never_overwrites_one(self):
+        folder = self.root / "universal"
+        written, docs = firstrun.starter_docs(folder)
+        self.assertEqual((pathlib.Path(written), docs), (folder, ["RULES.md"]))
+        text = (folder / "RULES.md").read_text()
+        self.assertIn("starter, not", text)
+        (folder / "RULES.md").write_text("# Mine\n")
+        firstrun.starter_docs(folder)
+        self.assertEqual((folder / "RULES.md").read_text(), "# Mine\n")      # the person's edit wins
+
+    def test_enter_at_the_prompt_offers_the_starter(self):
+        import io
+        out = io.StringIO()
+        folder, docs = firstrun.prompt_for_docs(io.StringIO("\n\n"), out, starter_folder=self.root / "u")
+        self.assertEqual((pathlib.Path(folder), docs), (self.root / "u", ["RULES.md"]))
+        self.assertTrue((self.root / "u" / "RULES.md").is_file())
+        self.assertIn("starter", out.getvalue())
+
+    def test_a_named_folder_with_no_names_still_refuses(self):
+        import io
+        with self.assertRaisesRegex(firstrun.FirstRunError, "--universal"):
+            firstrun.prompt_for_docs(io.StringIO("/tmp/rules\n\n"), io.StringIO())
