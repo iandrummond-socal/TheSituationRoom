@@ -254,3 +254,23 @@ class ThePrompt(unittest.TestCase):
             firstrun.prompt_for_docs(io.StringIO("\n"), io.StringIO())
         with self.assertRaisesRegex(firstrun.FirstRunError, "--universal"):
             firstrun.prompt_for_docs(io.StringIO("/tmp/rules\n\n"), io.StringIO())
+
+
+class AnOpenCodeOnlyMachine(Base):
+    def test_no_claude_or_codex_entry_is_attempted(self):
+        def writer(*a, **k):
+            raise AssertionError("OpenCode needs no vendor config entry")
+
+        report = self.run_it(vendors=("opencode",), vendor_run=writer, starter=lambda *a, **k: "already up")
+        self.assertEqual(report["vendors"], {"opencode": "not needed: the seat supplies its own MCP servers"})
+        self.assertEqual(report["codex_pin"], "not selected")
+
+    def test_a_mixed_selection_still_writes_the_mcp_vendors(self):
+        def writer(vendors, python, forwarder, flag):
+            self.assertEqual(sorted(vendors), ["claude"])
+            return {"claude": "written"}
+
+        report = self.run_it(vendors=("claude", "opencode"), vendor_run=writer,
+                             starter=lambda *a, **k: "already up")
+        self.assertEqual(report["vendors"]["claude"], "written")
+        self.assertIn("not needed", report["vendors"]["opencode"])

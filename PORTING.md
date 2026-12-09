@@ -157,7 +157,12 @@ is the first-run work below, now measured rather than assumed.
 | forwarder | `canon_stdio.py`, importing this clone by absolute path | `<data>/TSaR/app/canon_stdio.py` |
 | canon flag | `{"canon": true}`, merged into the owner's flags | `<data>/TSaR/switchboard_secret/flags.json` |
 | switchboard | a macOS login agent (`room.launchd`), loaded now and kept alive; `--no-login-agent` starts it detached | `~/Library/LaunchAgents/com.tsar.switchboard.plist` |
-| vendor entries | `tsar` for Claude (through its CLI) and Codex (append-only) | the person's own configs |
+| vendor entries | `tsar` for Claude (through its CLI) and Codex (append-only); OpenCode needs none (its seat supplies its own MCP servers) | the person's own configs |
+
+`--vendors` takes `claude`, `codex`, `opencode` or any combination. An OpenCode-only machine writes no
+vendor entry at all and is asked for no sign-in: that seat is handed its MCP servers directly
+(`room.opencode.mcp_servers`), canon included, so a person with no Claude or Codex account can run the
+product on OpenCode Go alone.
 
 Step 0 is `room.init` and only runs on a machine that has no profile; it needs the person's own
 universal docs (`--universal`, `--universal-docs`), because init authors none. With

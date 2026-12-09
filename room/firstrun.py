@@ -44,6 +44,10 @@ from . import init, install, vendor_mcp
 PORT = int(os.environ.get("SWITCHBOARD_PORT", "8780"))          # switchboard_port.PORT, read here so firstrun imports no server
 PROVE_TIMEOUT_S = 20.0
 VENDOR_DEFAULT = ("claude", "codex")
+# A person may run on OpenCode Go alone. That vendor needs no entry here: the seat hands its own MCP servers to the agent
+# (room.opencode.mcp_servers), so there is nothing in a vendor config to write and no sign-in to ask about.
+VENDORS = ("claude", "codex", "opencode")
+MCP_VENDORS = ("claude", "codex")
 # spawn's own detach, repeated: spawn imports config, which needs the profile step 0 writes.
 DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW = 0x00000008, 0x00000200, 0x08000000
 
@@ -335,7 +339,9 @@ def run(repo, app_root=None, secret_flags=None, vendors=VENDOR_DEFAULT, dry_run=
         raise FirstRunError(f"{app_root / install.STDIO_LAUNCHER} already holds a different forwarder (an install's own?); "
                             "pass --replace-forwarder to publish this clone's")
     out["canon_flag"] = enable_canon(secret_flags, dry_run)
-    out["codex_pin"] = pin_codex_build(dry_run, pin_run=pin_run)     # a Codex seat cannot boot unpinned
+    wanted = [name for name in vendors if name in MCP_VENDORS]
+    out["codex_pin"] = (pin_codex_build(dry_run, pin_run=pin_run) if "codex" in vendors else "not selected")
+    out["vendors"] = {name: "not needed: the seat supplies its own MCP servers" for name in vendors if name not in wanted}
     if dry_run:
         out["switchboard"] = "not started (dry run)"
         out["canon"] = "not asked (dry run)"
@@ -344,8 +350,9 @@ def run(repo, app_root=None, secret_flags=None, vendors=VENDOR_DEFAULT, dry_run=
     out["switchboard"] = starter(app_root, repo, dry_run) if login_agent is None else \
         starter(app_root, repo, dry_run, login_agent=login_agent)
     out["canon"] = prover()
-    out["vendors"] = vendor_run(set(vendors), python=str(sys.executable), forwarder=str(app_root / install.STDIO_LAUNCHER),
-                                flag=True)
+    if wanted:
+        out["vendors"].update(vendor_run(set(wanted), python=str(sys.executable),
+                                         forwarder=str(app_root / install.STDIO_LAUNCHER), flag=True))
     return out
 
 
@@ -367,15 +374,15 @@ def main(argv=None):
     parser.add_argument("--replace-python", action="store_true")
     args = parser.parse_args(argv)
     vendors = tuple(v for v in args.vendors.split(",") if v)
-    bad = [v for v in vendors if v not in VENDOR_DEFAULT]
+    bad = [v for v in vendors if v not in VENDORS]
     if bad or not vendors:
-        print(f"firstrun: --vendors takes {' and '.join(VENDOR_DEFAULT)}, got {args.vendors!r}", file=sys.stderr)
+        print(f"firstrun: --vendors takes any of {', '.join(VENDORS)}, got {args.vendors!r}", file=sys.stderr)
         return 2
     repo = pathlib.Path(args.repo) if args.repo else pathlib.Path(__file__).resolve().parent.parent
     try:
         if not args.dry_run and not args.universal and not args.universal_docs and sys.stdin.isatty() and sys.stdout.isatty():
             args.universal, args.universal_docs = prompt_for_docs()      # the shell opens a Terminal for exactly this
-        if not args.dry_run:
+        if not args.dry_run and any(v in MCP_VENDORS for v in vendors):
             vendor_mcp.signed_in(args.yes, sys.stdin, sys.stdout)      # the same yes as vendor_mcp's own step
         report = run(repo, args.app_root, args.secret_flags, vendors, args.dry_run, args.replace_forwarder,
                      args.replace_python, args.universal, args.universal_docs, bundled=args.bundled_room,
