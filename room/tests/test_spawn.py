@@ -531,9 +531,12 @@ class Headless(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(spawn.subprocess, "Popen", fake_popen):
             spawn._launch_headless(["python", "shim.py"], err)
-        flags = seen["creationflags"]
-        for f in (spawn.DETACHED_PROCESS, spawn.CREATE_NEW_PROCESS_GROUP, spawn.CREATE_NO_WINDOW):
-            self.assertTrue(flags & f, hex(f))
+        flags = seen.get("creationflags")
+        if sys.platform == "win32":
+            for f in (spawn.DETACHED_PROCESS, spawn.CREATE_NEW_PROCESS_GROUP, spawn.CREATE_NO_WINDOW):
+                self.assertTrue(flags & f, hex(f))
+        else:
+            self.assertTrue(seen["start_new_session"], "POSIX detaches the shim with a new session, not creation flags")
         self.assertEqual(seen["stdin"], subprocess.DEVNULL)
         self.assertTrue(err.exists(), "stdout and stderr go to the generation's shim.err")
 
@@ -543,8 +546,11 @@ class HeadlessLaunch(unittest.TestCase):
     stand-in for the vendor. Zero tokens, no window. Every process it starts is stopped by identity in cleanup."""
 
     CHILD = ("import sys\n"
-             "o=open('CONOUT$','w',encoding='utf-8'); o.write('PIECE2-HELLO\\n'); o.flush()\n"
-             "f=open(sys.argv[1],'a',encoding='utf-8'); c=open('CONIN$','r',encoding='utf-8')\n"
+             "win = sys.platform == 'win32'\n"
+             "o = open('CONOUT$','w',encoding='utf-8') if win else sys.stdout\n"      # a console on Windows, the pty on POSIX
+             "c = open('CONIN$','r',encoding='utf-8') if win else sys.stdin\n"
+             "o.write('PIECE2-HELLO\\n'); o.flush()\n"
+             "f=open(sys.argv[1],'a',encoding='utf-8')\n"
              "for line in c:\n"
              "    f.write(line); f.flush(); o.write('ECHO:'+line.strip()+'\\n'); o.flush()\n")
 
@@ -568,9 +574,7 @@ class HeadlessLaunch(unittest.TestCase):
             for which in ("shim", "child"):
                 ident = (rt[which]["pid"], rt[which]["created"])
                 if self.shim.alive(*ident):
-                    h = self.shim.k32.OpenProcess(self.shim.PROCESS_TERMINATE, False, ident[0])
-                    self.shim.k32.TerminateProcess(h, 1)
-                    self.shim.k32.CloseHandle(h)
+                    self.shim.end_by_identity(*ident)      # by (pid, created) on both platforms: never a reused pid
         import time
         end = time.monotonic() + 10
         while True:
@@ -678,9 +682,9 @@ class DeskDirs(unittest.TestCase):
         self.assertNotIn("permissions", self.settings())
         self.assertEqual(self.settings(edit_skills=True)["permissions"], {"additionalDirectories": self.TWO})
         self.assertEqual(self.settings(configs=True)["permissions"], {"additionalDirectories": self.CONFIG_ROOTS})
-        self.assertEqual(self.settings(use_disk=True)["permissions"], {"additionalDirectories": ["C:/"]})
+        self.assertEqual(self.settings(use_disk=True)["permissions"], {"additionalDirectories": [spawn.DISK_ROOT]})
         self.assertEqual(self.settings(edit_skills=True, use_disk=True)["permissions"],
-                         {"additionalDirectories": ["C:/"]})
+                         {"additionalDirectories": [spawn.DISK_ROOT]})
         self.assertEqual(self.settings(configs=True, edit_skills=True)["permissions"],
                          {"additionalDirectories": self.TWO + self.CONFIG_ROOTS})
 

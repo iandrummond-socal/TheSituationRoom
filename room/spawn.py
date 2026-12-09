@@ -229,7 +229,12 @@ def find_wallaby():
     except (OSError, ValueError) as e:
         raise SpawnError(f"cannot read the canon MCP entry from {path}: {e}") from e
     if not isinstance(entry, dict) or not entry.get("command"):
-        raise SpawnError(f"no user-level 'tsar' MCP server in {path}; a chair would boot without canon")
+        # The entry is the installer's job, and on macOS the installer does not exist yet: say the route, not just the gap,
+        # so a seat refused here has one next step instead of a dead end (measured 12-8 on a clone with no install root).
+        raise SpawnError(f"no user-level 'tsar' MCP server in {path}; a chair would boot without canon. Write it with "
+                         "`python -m room.vendor_mcp --claude --signed-in` (add `--codex` for Codex); from a clone that "
+                         "needs --python <interpreter> --forwarder <canon_stdio.py>, because the install root macOS never "
+                         "created is where vendor_mcp looks for both")
     return entry
 
 
@@ -273,7 +278,7 @@ def chair_files(chair, cdir, room_mcp, hook_env, wallaby, python, hooks=(HOOK_PR
     if use_disk:
         # This broadens Claude's own filesystem scope at the next spawn. The room hook still judges every write,
         # including secret and config fences, and a revoke takes effect at the next call (oc g94 room:81811).
-        settings["permissions"] = {"additionalDirectories": ["C:/"]}
+        settings["permissions"] = {"additionalDirectories": [DISK_ROOT]}
     elif desk or edit_skills or configs:
         # These are only launch access. The room hook still decides each edit and keeps the secret/config fences.
         dirs = [str(d) for d in config.DESK_DIRS] if desk or edit_skills else []
@@ -297,6 +302,9 @@ def chair_files(chair, cdir, room_mcp, hook_env, wallaby, python, hooks=(HOOK_PR
 # whose spec says `terminal: true` still gets a WT pane, for that one spawn only (the owner's diagnostic; never persisted).
 HEADLESS = True
 HEADLESS_SIZE = "120x40"
+# The widest grant `use_disk` makes: the whole filesystem, spelled the way this platform's Claude reads it. A macOS
+# chair handed "C:/" gets a directory that does not exist and no grant at all.
+DISK_ROOT = "C:/" if sys.platform == "win32" else "/"
 DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW = 0x00000008, 0x00000200, 0x08000000
 
 

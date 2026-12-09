@@ -4,6 +4,7 @@ No process runs here; the real headless shim is test_shim.Headless.
 import base64
 import json
 import pathlib
+import sys
 import tempfile
 import threading
 import unittest
@@ -143,7 +144,10 @@ class Riders(Base):
         f.write(b"abcd")                             # segment 1
         held = open(shim.feed_path(self.dir, 0), "rb")   # a viewer still on segment 0
         f.write(b"abcd")                             # segment 2: 0 is due but held, so it stays
-        self.assertTrue(shim.feed_path(self.dir, 0).exists())
+        if sys.platform == "win32":
+            self.assertTrue(shim.feed_path(self.dir, 0).exists(), "a plain open on Windows pins the segment")
+        else:
+            self.assertFalse(shim.feed_path(self.dir, 0).exists(), "POSIX unlink does not wait for a reader")
         held.close()
         f.write(b"abcd")                             # segment 3: 0 (and 1) go now
         self.assertEqual(sorted(p.name for p in self.dir.glob("feed.*.vt")), ["feed.2.vt", "feed.3.vt"])

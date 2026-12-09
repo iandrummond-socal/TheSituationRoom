@@ -16,6 +16,7 @@ import json
 import os
 import pathlib
 import re
+import sys
 import time
 
 from . import shim
@@ -127,7 +128,10 @@ def keys(occupancy, chair, generation, raw):
 
 def _open_shared(path):
     """A segment opened for reading WITH delete sharing: a reader that keeps a segment open (J2) never stops the shim from
-    pruning it, which a plain open() does on Windows (cxw's unlink race)."""
+    pruning it, which a plain open() does on Windows (cxw's unlink race). POSIX has no share modes to ask for: unlink
+    drops the name and a reader holding the file keeps reading it, so a plain open is already the contract."""
+    if sys.platform != "win32":
+        return open(path, "rb")
     import ctypes
     import msvcrt
     from ctypes import wintypes

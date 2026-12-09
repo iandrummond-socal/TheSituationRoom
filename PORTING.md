@@ -103,6 +103,38 @@ Windows path shape (`resolve.chair_work` on `a/b.py` with `/` separators). It fa
 on macOS before any of this work and is part of the remaining Windows assumptions,
 not of the bridge.
 
+## A real vendor seat on the pty
+
+The shim's POSIX pane had only ever carried a shell child. It has now carried the real
+`claude` binary (Claude Code 2.1.332, Opus 5.5) from a clone with no install:
+
+| Step | Evidence |
+|---|---|
+| boot | `feed.0.vt` holds Claude's own trust dialog, drawn at 120x40 in the pty |
+| keys | `shim.keys("\x1b[B")` then `"\r"` selects "Yes, I trust this folder"; the pane redraws its prompt, named `probe.tsar` |
+| statusline | `status.json` carries the session id the launch named and `context_window_size: 1000000` |
+| typing | `shim.inject(...)` submits the line; the pane runs its UserPromptSubmit hooks and starts the turn |
+
+The turn stopped at the account, not at the port: *"You've hit your 5-hour limit · resets
+1:20am"*. The transport had done its part. No tool call is measured for this vendor yet,
+because the limit is what the PreToolUse hook waits behind.
+
+What the probe exposed, all fixed in this commit:
+
+- `room/feed.py` opened a feed segment through `msvcrt`, so the Screen view could not read a
+  pane's screen on macOS at all. POSIX opens plainly, which is already the contract: unlink
+  drops the name and a reader keeps its file.
+- `spawn.chair_files` gave `use_disk` the literal `C:/`, so a macOS chair asked for a
+  directory that does not exist. `spawn.DISK_ROOT` is the platform's root.
+- A chair with no user-level `tsar` canon entry was refused with no route. The refusal now
+  names `room.vendor_mcp`, and says that from a clone it needs `--python` and `--forwarder`
+  because the install root it reads does not exist on macOS.
+
+And the gap it measures: macOS still has no installer, so nothing writes the `tsar` entry
+`find_wallaby` requires, and `room.vendor_mcp` cannot find the interpreter or the forwarder
+it wants. **A Claude or Codex seat cannot be seated on a fresh Mac until that exists** — it
+is the first-run work below, now measured rather than assumed.
+
 ## The portability layer
 
 | File | Change |
@@ -143,10 +175,13 @@ Ordered by what a person would hit first:
 1. **Installer and first run.** `Setup.exe`, the C# launcher and the PowerShell
    setup are Windows-only. macOS needs a Rust-side first run that writes the
    machine profile (`rooms.json`, `config.json`, canon foundation) and installs
-   the frame.
-2. **Vendor seats end to end.** The pty shim works with a shell child. The
-   Claude and Codex launch paths (hook scripts, settings, MCP config, model
-   flags) have not been run on macOS and some of their scripts are PowerShell.
+   the frame. This is now the hard blocker for seats, not a nicety: the `tsar`
+   canon MCP entry is the installer's job, and without it `find_wallaby` refuses
+   every Claude and Codex chair by name.
+2. **Vendor seats end to end.** The pty shim has carried the real `claude` binary
+   (boot, dialog, keys, statusline, a submitted turn). What is still unmeasured
+   is a tool call judged by the room, and the Codex launch path end to end; some
+   of its scripts are PowerShell.
 3. **Notifications.** The Windows toast path (`frame/toasts.py`) needs a macOS
    replacement (UserNotifications via the Rust shell, or `osascript`).
 4. **Push broker.** `pushbroker/ipc.py` uses pywin32 named pipes and Windows
