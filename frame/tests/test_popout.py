@@ -345,24 +345,24 @@ class Title(unittest.TestCase):
         f.popout(ROOM + "web/chair.html?chair=a")
         f.popout(ROOM + "web/chair.html?chair=b")
         a, b = f.popouts[ROOM + "web/chair.html?chair=a"], f.popouts[ROOM + "web/chair.html?chair=b"]
-        self.assertTrue(a.js_api.title("a · Shoulder-surf · The Situation Room"))
-        self.assertTrue(f.api.title("The Situation Room"))
+        self.assertTrue(a.js_api.title("a · Shoulder-surf · The Rust Room"))
+        self.assertTrue(f.api.title("The Rust Room"))
         self.assertEqual((a.titles, b.titles, f.window.titles),
-                         (["a · Shoulder-surf · The Situation Room"], [], ["The Situation Room"]))
+                         (["a · Shoulder-surf · The Rust Room"], [], ["The Rust Room"]))
         # the api has no way to name another window: its only arguments are the text
         self.assertEqual([n for n in dir(a.js_api) if not n.startswith("_")], ["popout", "title"])
 
     def test_control_characters_go_the_length_is_capped_and_unchanged_is_a_no_op(self):
         f = frame()
         f.api.title("The\0 Sit‮uation\n Room")
-        f.api.title("The Situation Room")
+        f.api.title("The Rust Room")
         f.api.title("x" * 500)
-        self.assertEqual(f.window.titles, ["The Situation Room", "x" * host.TITLE_MAX])
+        self.assertEqual(f.window.titles, ["The Rust Room", "x" * host.TITLE_MAX])
 
     def test_off_the_room_s_origin_it_does_nothing(self):
         f = frame()
         f.window.url = "https://example.com/"
-        self.assertFalse(f.api.title("Evil · The Situation Room"))
+        self.assertFalse(f.api.title("Evil · The Rust Room"))
         self.assertFalse(f.api.title(7))
         self.assertEqual(f.window.titles, [])
 

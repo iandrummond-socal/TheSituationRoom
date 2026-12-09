@@ -8,7 +8,7 @@ from unittest import mock
 from room import registry
 
 CODE_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-HISTORIC_TSAR = {"id": "tsar", "display_name": "The Situation Room", "project_dir": str(CODE_ROOT),
+HISTORIC_TSAR = {"id": "tsar", "display_name": "The Rust Room", "project_dir": str(CODE_ROOT),
                  "arc": "HARNESS_tsar", "port": 8787,
                  "room_home": str(CODE_ROOT.parent / f"{CODE_ROOT.name}-room"),
                  "canon_foundation": str(CODE_ROOT / "canon" / "foundation"), "hidden": False}

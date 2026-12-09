@@ -154,12 +154,19 @@ export function mount(body) {
   }
   // oc#246: a dead or vacant OC can change vendor in place. The click releases the dead occupant at the generation this row
   // showed (the room refuses a live one), swaps the seat, then starts it fresh: a resume never crosses vendors.
+  // The switch offers every vendor the sealed catalog registers (claude, codex, opencode), never a fixed pair.
+  let switchEdit = null;      // {chair, vendor, model}: the switch being picked, one row at a time
   function ocSwitchButton(r) {
     const rec = r.recover, ready = rec ? !rec.blocked && rec.fresh : stateOf(r) === "vacant";
-    if (r.origin !== "room" || r.role !== "OC" || !r.chair || !ready || !(r.vendor === "claude" || r.vendor === "codex")) return "";
-    const t = r.oc_target, other = t ? t.vendor : r.vendor === "claude" ? "codex" : "claude";    // oc#264: a pending pick is what Switch applies
-    const label = t ? `Switch to ${other} ${t.models?.[other] || ""}`.trim() : `Switch to ${other}`;
-    return ` <button class="quiet" data-oc-switch="${other}" data-oc-chair="${esc(r.chair)}" data-oc-models="${esc(JSON.stringify(t?.models || {}))}" data-generation="${esc(rec ? rec.generation : "")}" ${inflight.has(r.chair) ? "disabled" : ""} title="release this OC if it is dead, switch it to ${other}, and start it fresh (its old session stays history)">${esc(label)}</button>`;
+    const cat = room.state?.config?.catalog || {};
+    if (r.origin !== "room" || r.role !== "OC" || !r.chair || !ready || !cat[r.vendor]) return "";
+    const t = r.oc_target;    // oc#264: a pending pick is what Switch applies
+    if (switchEdit?.chair !== r.chair) {
+      const want = t?.vendor && cat[t.vendor] ? t.vendor : Object.keys(cat).find((v) => v !== r.vendor) || r.vendor;
+      return ` <button class="quiet" data-oc-switch-open data-oc-chair="${esc(r.chair)}" ${inflight.has(r.chair) ? "disabled" : ""} title="release this OC if it is dead, switch it to ${esc(want)}, and start it fresh (its old session stays history)">Change</button>`;
+    }
+    const ids = cat[switchEdit.vendor]?.ids || [], opt = (v, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(v)}</option>`;
+    return ` <span class="hold-editor"><select data-oc-switch-vendor aria-label="Switch OC vendor">${Object.keys(cat).map((v) => opt(v, switchEdit.vendor)).join("")}</select> <select data-oc-switch-model aria-label="Switch OC model"><option value="">role default</option>${ids.map((id) => opt(id, switchEdit.model)).join("")}</select> <button data-oc-switch-go data-oc-chair="${esc(r.chair)}" data-generation="${esc(rec ? rec.generation : "")}">Switch and start fresh</button> <button class="quiet" data-oc-switch-dismiss>×</button></span>`;
   }
   function spawnButton(r) {
     return spawnVerbs(r) + ocSwitchButton(r);
@@ -523,8 +530,18 @@ export function mount(body) {
     if (holdSet) { handoffHold(holdSet.dataset.holdSet); return; }
     const holdClear = e.target.closest("[data-hold-clear]");
     if (holdClear) { handoffHold(holdClear.dataset.holdClear, true); return; }
-    const swap = e.target.closest("button[data-oc-switch]");
-    if (swap && !swap.disabled) { e.preventDefault(); switchOcVendor(swap.dataset.ocChair, swap.dataset.ocSwitch, swap.dataset.generation, JSON.parse(swap.dataset.ocModels || "{}")); return; }
+    const swapOpen = e.target.closest("[data-oc-switch-open]");
+    if (swapOpen && !swapOpen.disabled) {
+      const chair = swapOpen.dataset.ocChair, r = rows.find((x) => x.chair === chair), cat = room.state?.config?.catalog || {};
+      const t = r?.oc_target, vendor = t?.vendor && cat[t.vendor] ? t.vendor : Object.keys(cat).find((v) => v !== r?.vendor) || Object.keys(cat)[0];
+      switchEdit = {chair, vendor, model: t?.models?.[vendor] || ""}; paint(); return;
+    }
+    if (e.target.closest("[data-oc-switch-dismiss]")) { switchEdit = null; paint(); return; }
+    const swapGo = e.target.closest("[data-oc-switch-go]");
+    if (swapGo) {
+      const {chair, vendor, model} = switchEdit, generation = swapGo.dataset.generation;
+      switchEdit = null; switchOcVendor(chair, vendor, generation, model ? {[vendor]: model} : {}); return;
+    }
     const gone = e.target.closest("button[data-seat-remove]");
     if (gone) { e.preventDefault(); seat("remove", {name: gone.dataset.seatRemove}); return; }
     const edit = e.target.closest("[data-roster-name-edit]");
@@ -535,6 +552,8 @@ export function mount(body) {
     if (b && !b.disabled) spawn(b.dataset.spawn, b.dataset.verb, b.dataset.generation);
   });
   tbody.addEventListener("change", (e) => {
+    if (switchEdit && e.target.matches("[data-oc-switch-vendor]")) { switchEdit = {chair: switchEdit.chair, vendor: e.target.value, model: ""}; paint(); return; }
+    if (switchEdit && e.target.matches("[data-oc-switch-model]")) { switchEdit.model = e.target.value; return; }
     if (pickEdit && e.target.matches("[data-pick-vendor]")) { pickEdit = {chair: pickEdit.chair, vendor: e.target.value, model: ""}; paint(); return; }
     if (pickEdit && e.target.matches("[data-pick-model]")) { pickEdit.model = e.target.value; return; }
     if (!replaceEdit) return;

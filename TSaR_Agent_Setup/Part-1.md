@@ -4,7 +4,7 @@ Read `../TSaR_Agent_Setup.md` first: its rules for you, the agent, hold in every
 
 ## 1. What TSaR is, in plain words
 
-TSaR (The Situation Room) runs on your PC. It starts a small team of AI coding seats (Claude Code, and Codex if you have it) and gives you one cockpit, in its own window, to watch and steer them. Everything it serves is on loopback ports of your own machine. Setup reaches the network only to download installers (Python, Git, Node, GitHub CLI), `pip` packages, and for the Claude Code and Codex sign-ins and traffic those tools make themselves.
+TSaR (The Rust Room) runs on your PC. It starts a small team of AI coding seats (Claude Code, and Codex if you have it) and gives you one cockpit, in its own window, to watch and steer them. Everything it serves is on loopback ports of your own machine. Setup reaches the network only to download installers (Python, Git, Node, GitHub CLI), `pip` packages, and for the Claude Code and Codex sign-ins and traffic those tools make themselves.
 
 Two review modes, decided by what is configured, not what is installed. The one switch is whether the machine config pins a Codex build (step 10). Nothing else enters it: not whether Codex is signed in, and not whether a Codex seat has ever started.
 · FULL: a Codex build is pinned. The review seat (REV) runs on the other vendor from the lead seat (OC) it checks. For that seat to actually work, Codex must also be signed in (step 7). That is a setup step of its own, and FULL mode doesn't check it.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>screen · The Situation Room</title>
+<title>screen · The Rust Room</title>
 <link rel="stylesheet" href="/web/room.css">
 </head>
 <body>
@@ -18,7 +18,7 @@ import {VtScreen, decode64} from "/web/panels/screen.js";
 
 const q = new URLSearchParams(location.search), chair = q.get("chair") || "", generation = Number(q.get("generation"));
 const pre = document.querySelector("[data-chair-screen]"), status = document.querySelector("[data-screen-status]");
-document.title = `${chair} g${generation} · screen · The Situation Room`;
+document.title = `${chair} g${generation} · screen · The Rust Room`;
 let cursor = null, terminal = new VtScreen(), td = new TextDecoder("utf-8");
 
 async function poll() {

@@ -27,8 +27,8 @@ from ctypes import wintypes
 from . import arcid, config, db, shim
 
 LAYOUTS = config.STATE / "layouts"
-TITLE = "The Situation Room"                   # every cockpit page's title ends with it (web/panel.js)
-CHAIR_PAGE = " · Shoulder-surf · " + TITLE     # a pop-out: "<chair> · Shoulder-surf · The Situation Room"
+TITLE = "The Rust Room"                   # every cockpit page's title ends with it (web/panel.js)
+CHAIR_PAGE = " · Shoulder-surf · " + TITLE     # a pop-out: "<chair> · Shoulder-surf · The Rust Room"
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 # The frame (frame/host.py): its windows are WinForms, titled by their page, and a running one takes Restore's reopen as
 # WM_COPYDATA on its tray window. FRAME_MAGIC and FRAME_MAX are host.py's COPYDATA_MAGIC and COPYDATA_MAX, the one wire

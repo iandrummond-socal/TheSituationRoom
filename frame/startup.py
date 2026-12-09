@@ -76,7 +76,7 @@ def _write_status(**fields):
 
 
 def _show_box(text):
-    ctypes.windll.user32.MessageBoxW(None, text, "The Situation Room", MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND)
+    ctypes.windll.user32.MessageBoxW(None, text, "The Rust Room", MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND)
 
 
 def _exit(code):
@@ -132,7 +132,7 @@ def _watch(bound_s):
     except (OSError, RuntimeError, ValueError):
         pass
     _write_status(status="stalled", last_stage=last, bound_s=bound_s, log=str(_log["path"]))
-    _show_box(f"The Situation Room did not finish starting (last stage: {last}).\n\nDetails: {_log['path']}")
+    _show_box(f"The Rust Room did not finish starting (last stage: {last}).\n\nDetails: {_log['path']}")
     record("exit", code=EXIT_STALLED)
     _exit(EXIT_STALLED)
 
@@ -153,7 +153,7 @@ def launch(argv, load_main):
         last = _last["stage"]
         finish("failed", error=f"{type(exc).__name__}: {exc}", last_stage=last)
         record("traceback", error=f"{type(exc).__name__}: {exc}", last_stage=last, text=tb)     # also after a late crash, past finish()
-        _show_box(f"The Situation Room failed to start ({type(exc).__name__} after stage {last}).\n\nDetails: {_log['path']}")
+        _show_box(f"The Rust Room failed to start ({type(exc).__name__} after stage {last}).\n\nDetails: {_log['path']}")
         return EXIT_FAILED
     finish("exit", code=code)
     return code

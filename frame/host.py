@@ -29,7 +29,7 @@ from pystray._util import win32 as pw
 from . import geometry, startup, toasts
 from . import profile as cpu_profile
 
-TITLE = "The Situation Room"
+TITLE = "The Rust Room"
 UNRENDERED, RENDER_WAIT_S, RENDER_TRIES = "connecting…", 15, 3     # web/index.html's #conn before its first render
 # The one positive marker both home pages carry (P21-62): the cockpit's #conn text, or "steward" once the Steward page's module has
 # run and set body[data-steward-ready] (web/switchboard/switchboard.mjs). Static markup alone never counts, and a native error page
@@ -226,7 +226,7 @@ def daemon_up(url):
         return False
 
 
-WAITING = """<!doctype html><meta charset="utf-8"><title>The Situation Room</title>
+WAITING = """<!doctype html><meta charset="utf-8"><title>The Rust Room</title>
 <body style="margin:0;height:100vh;display:grid;place-items:center;background:#15171c;color:#c9d1d9;font:16px system-ui">
 <div style="text-align:center"><h2 style="margin:0 0 8px">Waiting for the room</h2>
 <div style="opacity:.7">Nothing answers at <code>{url}</code>. Retrying every 2 seconds.</div></div>"""
@@ -1037,7 +1037,7 @@ class Frame:
         c["popout_refuses_another_origin"] = self.popout("https://example.com/") is False and len(webview.windows) == 2
         live = self.popouts.get(pop)
         c["popout_titled_for_layout"] = live is not None and _wait(lambda: native_text(live, u32.GetClassNameW).startswith(
-            FRAME_CLASS) and native_text(live, u32.GetWindowTextW).endswith(" · Shoulder-surf · The Situation Room"), 15)
+            FRAME_CLASS) and native_text(live, u32.GetWindowTextW).endswith(" · Shoulder-surf · The Rust Room"), 15)
         ask = urllib.parse.urljoin(self.url, "/web/chair.html?chair=smoke2&fixtures=1")
         c["copydata_opens_a_frame_window"] = (send_copydata(self.tray.hwnd, ask) == 1
                                               and _wait(lambda: ask in self.popouts and len(webview.windows) == 3, 15))

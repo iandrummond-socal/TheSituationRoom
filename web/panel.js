@@ -80,7 +80,7 @@ export async function boot(name, opts = {}) {
     info = mod.mount(document.querySelector(".body"), opts);
     if (typeof info?.title !== "string") throw new Error("its mount() did not return {title}");   // undefined, or an async mount's Promise
     document.querySelector("h2").textContent = info.title;
-    document.title = `${info.title} · The Situation Room`;
+    document.title = `${info.title} · The Rust Room`;
     watchStatus(document.querySelector(".sub"));
     await room.start();
   } catch (e) { bootFailed(name, e); return null; }   // the callers ignore the result, so no rethrow: one banner, not two

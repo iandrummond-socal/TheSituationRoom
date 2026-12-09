@@ -76,7 +76,7 @@ test("no reporter, none with a weekly window, or no usage key is unavailable", (
   for (const data of [{}, {usage: {}}, {usage: {reporters: []}}, {usage: {reporters: [none]}}]) assert.match(usageCard(data, NOW), /Weekly usage<\/span><p class="tb-unavailable">Unavailable: /);
 });
 
-const rooms = [{id: "steward", status: {up: true}}, {id: "tsar", display_name: "The Situation Room", status: {up: true}}, {id: "jade", display_name: "Jade Lab", status: {up: false}},
+const rooms = [{id: "steward", status: {up: true}}, {id: "tsar", display_name: "The Rust Room", status: {up: true}}, {id: "jade", display_name: "Jade Lab", status: {up: false}},
   {id: "kestrel", status: {up: true}}, {id: "old", status: {up: false}}, {id: "odd", status: {up: null}}];
 const sample = (room, total, done, deferred, minutes = 12) => ({room, sampled_at: at(minutes), total, done, deferred});
 
@@ -87,7 +87,7 @@ test("projects: percent is (done + deferred) / total; no items is no percent; a 
   assert.deepEqual(list.map((p) => [p.id, p.state, p.pct]), [["kestrel", "running", null], ["tsar", "running", 65], ["ghost", null, 25], ["jade", "stopped", 100], ["odd", "unknown", null],
     ["old", "stopped", null], ["shy", "stopped", 50]]);
   const html = projectsCard(data, rooms.concat(hidden), NOW);
-  assert.match(html, /data-room="tsar"[^]*The Situation Room <em class="tb-state">running<\/em>[^]*<i style="width:65%"><\/i>[^]*65%/);
+  assert.match(html, /data-room="tsar"[^]*The Rust Room <em class="tb-state">running<\/em>[^]*<i style="width:65%"><\/i>[^]*65%/);
   assert.match(html, /data-room="tsar" title="130 of 200 items · checked 12m ago"/);
   assert.match(html, /data-room="jade"[^]*stopped[^]*100%/);
   assert.match(html, /data-room="odd" title="no ledger items"[^]*tb-empty[^]*—/);

@@ -18,7 +18,7 @@ if ($LASTEXITCODE -ne 0) { throw "C# compiler failed with exit code $LASTEXITCOD
 
 if ($Install) {
     $folder = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-    $shortcut = Join-Path $folder 'The Situation Room.lnk'
+    $shortcut = Join-Path $folder 'The Rust Room.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($shortcut)
     $link.TargetPath = $exe

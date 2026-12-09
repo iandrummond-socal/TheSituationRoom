@@ -8,7 +8,7 @@ import {selects} from "/web/panels/conversation-select.mjs";
 
 const BOOT = "fx-" + Math.random().toString(36).slice(2, 8);
 const ARC = "HARNESS_tsar", ARC2 = "Spare_Board";
-const ROOMS = [{id: "tsar", display_name: "The Situation Room", project_dir: "C:/projects/sample/tsar",
+const ROOMS = [{id: "tsar", display_name: "The Rust Room", project_dir: "C:/projects/sample/tsar",
   arc: ARC, port: 8787, room_home: "C:/projects/sample/tsar-room",
   canon_foundation: "C:/projects/sample/tsar/canon/foundation", hidden: false, status: {up: true}},
   {id: "kestrel", display_name: "Kestrel", project_dir: "C:/projects/sample/kestrel", arc: "kestrel", port: 8790,

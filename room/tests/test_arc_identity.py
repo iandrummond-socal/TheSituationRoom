@@ -45,16 +45,16 @@ class ArcIdentity(unittest.TestCase):
             return json.loads(r.read())["arcs"]
 
     def test_both_are_set_shown_in_state_and_kept_on_disk(self):
-        self.assertEqual(self.post({"arc": ARC, "project_name": " The Situation Room ", "theme_color": "#1a2b3c"}),
-                         (200, {"arc": ARC, "configured": True, "project_name": "The Situation Room", "theme_color": "#1A2B3C",
+        self.assertEqual(self.post({"arc": ARC, "project_name": " The Rust Room ", "theme_color": "#1a2b3c"}),
+                         (200, {"arc": ARC, "configured": True, "project_name": "The Rust Room", "theme_color": "#1A2B3C",
                                 "repo_root": None, "canon_foundation": None}))
         self.assertEqual(self.arcs(), [{"arc": ARC, "writable": True, "configured": True,
                                         "repo_root": str(config.PROJECT_DIR),
                                         "canon_foundation": str(config.CANON_SOURCES["tsar"]["foundation"]),
-                                        "project_name": "The Situation Room", "theme_color": "#1A2B3C"}])
-        self.assertEqual(arcid.load()[ARC], {"project_name": "The Situation Room", "theme_color": "#1A2B3C"})
+                                        "project_name": "The Rust Room", "theme_color": "#1A2B3C"}])
+        self.assertEqual(arcid.load()[ARC], {"project_name": "The Rust Room", "theme_color": "#1A2B3C"})
         # a field left out stays as it was
-        self.assertEqual(self.post({"arc": ARC, "theme_color": "#000000"})[1]["project_name"], "The Situation Room")
+        self.assertEqual(self.post({"arc": ARC, "theme_color": "#000000"})[1]["project_name"], "The Rust Room")
 
     def test_an_empty_string_clears_a_field_to_the_default(self):
         self.post({"arc": ARC, "project_name": "TSaR", "theme_color": "#112233"})

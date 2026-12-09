@@ -40,7 +40,7 @@ internal static class TSaR
             else
             {
                 if (!File.Exists(setup))
-                    return Fail("The Situation Room frame launcher is missing: " + setup);
+                    return Fail("The Rust Room frame launcher is missing: " + setup);
                 Process.Start(new ProcessStartInfo(setup, frameArgs)
                 {
                     WorkingDirectory = repo,
@@ -62,22 +62,22 @@ internal static class TSaR
     {
         string product = ReadLine(packagedFile);
         if (!Regex.IsMatch(product, "^[A-Za-z]:\\\\[^\"]+$") || !Directory.Exists(product))
-            return Fail("The Situation Room install points at a folder that is not there: " + packagedFile);
+            return Fail("The Rust Room install points at a folder that is not there: " + packagedFile);
         string python = Path.Combine(Path.Combine(Path.Combine(product, "frame"), ".venv"), @"Scripts\pythonw.exe");
         if (!File.Exists(python))
-            return Fail("The Situation Room window is not installed (missing " + python + "). Run TSaR Setup again.");
+            return Fail("The Rust Room window is not installed (missing " + python + "). Run TSaR Setup again.");
         string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
         string pathFile = string.IsNullOrEmpty(local) ? "" : Path.Combine(Path.Combine(Path.Combine(local, "TSaR"), "app"), "path.txt");
         if (pathFile.Length == 0 || !File.Exists(pathFile))
-            return Fail("The Situation Room install is missing its tool folders list: " + pathFile + ". Run TSaR Setup again.");
+            return Fail("The Rust Room install is missing its tool folders list: " + pathFile + ". Run TSaR Setup again.");
         string dirs;
         try { dirs = File.ReadAllText(pathFile).Trim(); }
-        catch (Exception) { return Fail("The Situation Room tool folders list will not read: " + pathFile); }
+        catch (Exception) { return Fail("The Rust Room tool folders list will not read: " + pathFile); }
         if (dirs.Length == 0 || dirs.Length > 2048 || dirs.IndexOf('\n') >= 0)
-            return Fail("The Situation Room tool folders list is not one line of folders: " + pathFile);
+            return Fail("The Rust Room tool folders list is not one line of folders: " + pathFile);
         foreach (string dir in dirs.Split(';'))
             if (!Regex.IsMatch(dir, "^[A-Za-z]:\\\\[^\"%<>{}|*?]+$") || !Directory.Exists(dir))
-                return Fail("The Situation Room install names a tool folder that is not valid or not there: " + dir);
+                return Fail("The Rust Room install names a tool folder that is not valid or not there: " + dir);
         ProcessStartInfo start = new ProcessStartInfo(python, "-m frame --room " + roomId)
         {
             WorkingDirectory = product,

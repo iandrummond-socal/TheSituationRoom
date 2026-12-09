@@ -1,4 +1,4 @@
-# The Situation Room (TSaR)
+# The Rust Room (TSaR)
 
 TSaR is a coding team that runs on your own Windows PC. It seats AI coding assistants (Claude, Codex or both) around one table, gives you a window to watch and direct them, and keeps every project in its own room. The rooms and their files live on your PC; only the assistant you chose processes its own requests.
 

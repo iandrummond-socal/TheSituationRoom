@@ -6,7 +6,7 @@ import {activeRooms, pickerRooms, setWindowPalette, roomOrigin, cardHtml, listHt
 
 const rows = [
   {id: "steward", display_name: "Steward", port: 8781, status: {up: true}},
-  {id: "tsar", display_name: "The Situation Room", arc: "HARNESS_tsar", port: 8787, status: {up: true}},
+  {id: "tsar", display_name: "The Rust Room", arc: "HARNESS_tsar", port: 8787, status: {up: true}},
   {id: "kestrel", display_name: "Jade Lab", arc: "kestrel", port: 8790, status: {up: true}, hidden: true},
   {id: "website", display_name: "Osprey", port: 8791, status: {up: false}},
   {id: "cobalt_main", display_name: "COBALT", port: 8788, status: {up: null}},
@@ -174,7 +174,7 @@ test("a room's origin is built only from a whole-number port", () => {
 test("a card is a row: the card opens the room and Open OC is a sibling button, never nested", () => {
   const html = cardHtml(rows[1]);
   assert.match(html, /^<div class="room-card-row"><button type="button" class="room-card" data-room="tsar"/);
-  assert.match(html, /<\/button><button type="button" class="room-card-oc" data-open-oc="tsar" aria-label="Open The Situation Room OC">Open OC<\/button><\/div>$/);
+  assert.match(html, /<\/button><button type="button" class="room-card-oc" data-open-oc="tsar" aria-label="Open The Rust Room OC">Open OC<\/button><\/div>$/);
   assert.equal(html.match(/<button/g).length, 2);
   assert.doesNotMatch(html.slice(html.indexOf('data-room=') , html.indexOf('</button>')), /data-open-oc/);
 });

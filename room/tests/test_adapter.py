@@ -28,7 +28,7 @@ class IgnitionProject(unittest.TestCase):
     def test_project_b_ignition_names_only_its_project(self):
         line = adapter.ignition("oc_b", "PROJECT_B", ("OC",), "C:/work/b", "Project B")
         self.assertIn("arc PROJECT_B, project Project B.", line)
-        self.assertNotIn("The Situation Room", line)
+        self.assertNotIn("The Rust Room", line)
 
 
 class IgnitionPostureCard(unittest.TestCase):

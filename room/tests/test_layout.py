@@ -63,7 +63,7 @@ class FakeWin:
         self.launched.append(url)
         if not url.endswith("never-comes"):
             self.windows[900 + len(self.launched)] = {"rect": (10, 10, 800, 600),
-                                                      "title": "c1 · Shoulder-surf · The Situation Room"}
+                                                      "title": "c1 · Shoulder-surf · The Rust Room"}
 
     def owner_pid(self, hwnd):
         return self.owners.get(hwnd, 0)
@@ -72,7 +72,7 @@ class FakeWin:
         self.sent.append((hwnd, url))
         if self.frame_says:
             self.windows[800 + len(self.sent)] = {"rect": (10, 10, 800, 600),
-                                                  "title": "c1 · Shoulder-surf · The Situation Room"}
+                                                  "title": "c1 · Shoulder-surf · The Rust Room"}
         return self.frame_says
 
 
@@ -85,9 +85,9 @@ class Base(unittest.TestCase):
         self.win = FakeWin([PRIMARY, PORTRAIT, SCEPTRE], {
             11: {"rect": (3900, -1200, 1000, 1800)},
             12: {"rect": (-3300, -300, 1600, 1000)},
-            21: {"rect": (100, 50, 2400, 950), "title": "The Situation Room"},
-            22: {"rect": (-1700, -300, 1500, 1200), "title": "c1 · Shoulder-surf · The Situation Room"},
-            23: {"rect": (500, 500, 400, 300), "title": "Stream · The Situation Room"}})
+            21: {"rect": (100, 50, 2400, 950), "title": "The Rust Room"},
+            22: {"rect": (-1700, -300, 1500, 1200), "title": "c1 · Shoulder-surf · The Rust Room"},
+            23: {"rect": (500, 500, 400, 300), "title": "Stream · The Rust Room"}})
         self.hosts = {"c1": 11, "c2": 11, "x9": 12}
         self.chairs = {c: {"key": c} for c in ("c1", "c2", "x9")}
         self.alive = set(self.chairs)
@@ -137,17 +137,17 @@ class Save(Base):
     def test_what_it_cannot_record_is_named(self):
         lay = self.save(dict(self.chairs, mute={"key": "mute"}))
         self.assertTrue(any(s.startswith("mute: its pane did not answer") for s in lay["skipped"]), lay["skipped"])
-        self.assertTrue(any("Stream · The Situation Room" in s for s in lay["skipped"]), lay["skipped"])
+        self.assertTrue(any("Stream · The Rust Room" in s for s in lay["skipped"]), lay["skipped"])
 
     def test_main_window_uses_the_selected_arcs_name(self):
-        self.win.windows[21]["title"] = "Elsewhere · The Situation Room"
+        self.win.windows[21]["title"] = "Elsewhere · The Rust Room"
         with patch.object(layout.arcid, "load", return_value={"T_arc": {"project_name": "Current"},
                                                             "other": {"project_name": "Elsewhere"}}):
             lay = layout.save("walk", self.chairs, win=self.win, host=self.host, directory=self.dir,
                               project_name="Current")
-        self.assertIn({"page": "/", "title": "Elsewhere · The Situation Room", "monitor": PRIMARY["id"],
+        self.assertIn({"page": "/", "title": "Elsewhere · The Rust Room", "monitor": PRIMARY["id"],
                        "at": [100, 50, 2400, 950], "maximized": False}, lay["cockpit"])
-        self.assertTrue(any("Stream · The Situation Room" in s for s in lay["skipped"]), lay["skipped"])
+        self.assertTrue(any("Stream · The Rust Room" in s for s in lay["skipped"]), lay["skipped"])
 
     def test_a_bad_name_is_refused(self):
         for bad in ("", "../x", "a" * 61, "a/b"):
@@ -471,18 +471,18 @@ class Pages(unittest.TestCase):
                                  f'"{layout.TITLE}";'])
 
     def test_page_of(self):
-        self.assertEqual(layout.page_of("The Situation Room"), "/")
-        self.assertEqual(layout.page_of("c1 · Shoulder-surf · The Situation Room"), "/web/chair.html?chair=c1")
-        self.assertIsNone(layout.page_of("Stream · The Situation Room"))
+        self.assertEqual(layout.page_of("The Rust Room"), "/")
+        self.assertEqual(layout.page_of("c1 · Shoulder-surf · The Rust Room"), "/web/chair.html?chair=c1")
+        self.assertIsNone(layout.page_of("Stream · The Rust Room"))
 
     def test_page_of_named_project(self):
         """index.html titles the main cockpit "<project_name> · TITLE"; only that exact name reads as "/" (room:34758)."""
-        self.assertEqual(layout.page_of("The Situation Room · The Situation Room", "The Situation Room"), "/")
-        self.assertEqual(layout.page_of("Proj · The Situation Room", "Proj"), "/")
-        self.assertIsNone(layout.page_of("Stream · The Situation Room", "Proj"))      # a panel pop-out, still no page
-        self.assertIsNone(layout.page_of("Other · The Situation Room", "Proj"))
-        self.assertEqual(layout.page_of("c1 · Shoulder-surf · The Situation Room", "Proj"), "/web/chair.html?chair=c1")
-        self.assertEqual(layout.page_of("The Situation Room", "Proj"), "/")
+        self.assertEqual(layout.page_of("The Rust Room · The Rust Room", "The Rust Room"), "/")
+        self.assertEqual(layout.page_of("Proj · The Rust Room", "Proj"), "/")
+        self.assertIsNone(layout.page_of("Stream · The Rust Room", "Proj"))      # a panel pop-out, still no page
+        self.assertIsNone(layout.page_of("Other · The Rust Room", "Proj"))
+        self.assertEqual(layout.page_of("c1 · Shoulder-surf · The Rust Room", "Proj"), "/web/chair.html?chair=c1")
+        self.assertEqual(layout.page_of("The Rust Room", "Proj"), "/")
 
 
 if __name__ == "__main__":

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Situation Room</title>
+<title>The Rust Room</title>
 <link rel="stylesheet" href="/web/room.css">
 </head>
 <body class="cockpit-app">
 <div class="app-shell">
   <aside class="nav-rail" aria-label="Cockpit navigation">
-    <div class="brand-mark" title="The Situation Room"><img class="brand-banner" src="/web/brand-banner.png" alt="The Situation Room"><img class="brand-icon" src="/web/brand-icon.png" alt="The Situation Room"></div>
+    <div class="brand-mark" title="The Rust Room"><span class="brand-text">The Rust Room</span><span class="brand-short">RR</span></div>
     <nav>
       <button class="nav-item active" data-go="dashboard" title="Dashboard"><span class="nav-icon">◫</span><span>Dashboard</span></button>
       <button class="nav-item" data-go="workroom" title="Workroom"><span class="nav-icon">▦</span><span>Workroom</span></button>
@@ -42,7 +42,7 @@
       <div class="command-actions">
         <select id="arc" class="arc-picker" aria-label="Room"><option value="">loading rooms…</option></select>
         <label class="note"><input id="showHiddenRooms" type="checkbox"> Show hidden</label>
-        <span class="theme-picker" title="Arc theme color"><input id="arcTheme" type="color" value="#6AA9FF" aria-label="Arc theme color"></span>
+        <span class="theme-picker" title="Arc theme color"><input id="arcTheme" type="color" value="#D2691E" aria-label="Arc theme color"></span>
         <span id="conn" class="pill bad">connecting…</span>
         <input id="projectName" class="project-picker" maxlength="40" placeholder="Project Name" aria-label="Project name">
         <span id="clock"></span>
@@ -1262,11 +1262,11 @@ function paintArcIdentity(s = room.state || {}) {
   projectNameEl.placeholder = enabled ? "Project Name" : "Select an arc";
   projectNameEl.disabled = !enabled || identitySaving; arcThemeEl.disabled = !enabled || identitySaving;
   if (document.activeElement !== arcThemeEl) {          // an open picker keeps the colour being picked
-    const color = row?.theme_color || "#6AA9FF";
+    const color = row?.theme_color || "#D2691E";
     arcThemeEl.value = color;
     document.documentElement.style.setProperty("--arc-theme", color);
   }
-  document.title = (row?.project_name ? row.project_name + " · " : "") + "The Situation Room";
+  document.title = (row?.project_name ? row.project_name + " · " : "") + "The Rust Room";
 }
 async function saveArcIdentity(fields) {
   if (!room.arc || identitySaving) return;

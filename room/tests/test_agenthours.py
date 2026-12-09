@@ -99,7 +99,7 @@ class AgentHours(unittest.TestCase):
     def test_identity_edit_preserves_counters(self):
         agenthours.Tracker(self.log, self.path)
         with patch.object(arcid, "PATH", self.path):
-            arcid.set_identity("HARNESS_tsar", project_name="The Situation Room")
+            arcid.set_identity("HARNESS_tsar", project_name="The Rust Room")
         self.assertEqual(arcid.load(self.path)["HARNESS_tsar"]["agent_hours"],
                          {"claude": 0.0, "codex": 0.0})
 

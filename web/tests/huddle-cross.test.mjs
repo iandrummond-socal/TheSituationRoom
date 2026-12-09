@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {MARKER, stateWord, roomTicksHtml, partialsText, replyWho, replyText, turnLabel, threadsHtml} from "../panels/huddle-cross.js";
 
-const rooms = [{id: "tsar", display_name: "The Situation Room"}, {id: "website", display_name: "Osprey"}, {id: "x", display_name: "<b>x</b>"}];
+const rooms = [{id: "tsar", display_name: "The Rust Room"}, {id: "website", display_name: "Osprey"}, {id: "x", display_name: "<b>x</b>"}];
 
 test("a tick per active room, escaped, with the ticked ones checked; none says so", () => {
   const html = roomTicksHtml(rooms, new Set(["website"]));
-  assert.match(html, /data-xroom value="tsar"> The Situation Room/);
+  assert.match(html, /data-xroom value="tsar"> The Rust Room/);
   assert.match(html, /value="website" checked/);
   assert.doesNotMatch(html, /value="tsar" checked/);
   assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
@@ -25,8 +25,8 @@ test("a partial reads as a partial and names each room that did not go with its 
   assert.equal(partialsText(rows, rooms), "2 queued, 1 not sent: Osprey (its brief is unavailable (unreachable))");
   assert.equal(partialsText([{room: "tsar", state: "unconfirmed"}], rooms), "1 unconfirmed");
   assert.equal(partialsText([{room: "tsar", state: "not queued", reason: "the switchboard refused it (HTTP 404)"}], rooms),
-    "1 not sent: The Situation Room (the switchboard refused it (HTTP 404))");
-  assert.equal(partialsText([{room: "tsar", state: "pending"}], rooms), "1 unknown state: The Situation Room (unknown (pending))");
+    "1 not sent: The Rust Room (the switchboard refused it (HTTP 404))");
+  assert.equal(partialsText([{room: "tsar", state: "pending"}], rooms), "1 unknown state: The Rust Room (unknown (pending))");
   assert.equal(partialsText([], rooms), "no room answered");
   assert.doesNotMatch(partialsText([{room: "tsar", state: "queued"}], rooms), /deliver/i);
 });

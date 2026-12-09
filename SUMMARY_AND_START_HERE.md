@@ -1,6 +1,6 @@
-# The Situation Room: what it is, and how to start
+# The Rust Room: what it is, and how to start
 
-The Situation Room (TSaR) is a coding team that runs on your own Windows PC. Instead of one AI assistant in one terminal, you get a **room**: a project folder, one or more assistants (Claude, Codex or both) with jobs, and a window where you can watch them, talk to them and tell them to knock it off.
+The Rust Room (TSaR) is a coding team that runs on your own Windows PC. Instead of one AI assistant in one terminal, you get a **room**: a project folder, one or more assistants (Claude, Codex or both) with jobs, and a window where you can watch them, talk to them and tell them to knock it off.
 
 Installing it is covered at the bottom, under [START HERE](#start-here). If you only read one part, read that one.
 
@@ -139,7 +139,7 @@ What changes that number:
 
 ## What to expect
 
-1. The **The Situation Room** window opens on Projects, with a **Set up TSaR** card.
+1. The **The Rust Room** window opens on Projects, with a **Set up TSaR** card.
 2. Your browser opens the vendor's own sign-in. Finish it there. Already signed in on this Windows account? TSaR goes straight on. No sign-in page? Press **Connect** on the card.
 3. The card moves along by itself: it waits for your assistant, then says **Starting your TSaR room…**
 4. With **Both**, the room starts once Claude is connected. Connect Codex from the card whenever you like.

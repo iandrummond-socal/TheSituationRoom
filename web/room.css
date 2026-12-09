@@ -1,4 +1,4 @@
-/* room.css — The Situation Room cockpit. Dark unless the page is stamped light; sized to read from across a room.
+/* room.css — The Rust Room cockpit. Dark unless the page is stamped light; sized to read from across a room.
    Phase 1 scaffold: no framework, no build step. */
 @font-face {
   font-family: "Bevan";
@@ -8,14 +8,14 @@
   font-display: swap;
 }
 :root {
-  --bg: #07101f; --panel: rgba(43, 65, 94, .9); --panel2: rgba(69, 93, 126, .72); --ink: #f4f8ff; --bright: #fff; --muted: #b8c7da;
-  --line: rgba(169, 199, 236, .16); --glass-line: rgba(208, 227, 251, .2); --glass: rgba(18, 34, 58, .72);
-  --shadow: 0 12px 34px rgba(0, 5, 18, .35); --accent: #6aa9ff; --arc-theme: #6aa9ff; --jake: rgba(47, 94, 153, .28);
-  --roster-card-bg: rgba(31, 50, 75, .66); --roster-card-hover: rgba(38, 61, 91, .82);
+  --bg: #120a06; --panel: rgba(60, 37, 24, .9); --panel2: rgba(82, 51, 32, .72); --ink: #f0c4a1; --bright: #ffe0c0; --muted: #c9a184;
+  --line: rgba(222, 156, 105, .18); --glass-line: rgba(235, 174, 125, .22); --glass: rgba(36, 20, 12, .74);
+  --shadow: 0 12px 34px rgba(12, 4, 0, .4); --accent: #d2691e; --arc-theme: #d2691e; --jake: rgba(150, 74, 24, .28);
+  --roster-card-bg: rgba(52, 31, 19, .66); --roster-card-hover: rgba(70, 42, 25, .82);
   --ok: #8bc6ff; --ok-bg: rgba(74, 139, 210, .2); --warn: #d5e5f8; --warn-bg: rgba(115, 145, 181, .22);
   --bad: #ff9d9d; --bad-bg: rgba(151, 58, 67, .22);
   --busy: #f0b64a; --idle: #7fd08a; --vacant: #6b6a66;
-  --on-accent: #0d0f12; --control: rgba(35, 55, 82, .84); --accent-soft: rgba(106, 169, 255, .18);
+  --on-accent: #1a0d05; --control: rgba(54, 33, 20, .84); --accent-soft: rgba(210, 105, 30, .2);
   --ui: "Segoe UI Variable Text", "Segoe UI Variable", Aptos, "Segoe UI", system-ui, sans-serif;
   --display: "Bevan", Rockwell, Georgia, serif;
   --mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
@@ -25,19 +25,19 @@
    a shared board by the system. The --lt-* roles exist nowhere else, so every var(--lt-x, literal) paints its literal in dark. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f3f5f8; --panel: #fff; --panel2: #e8ecf2; --ink: #16202b; --bright: #16202b; --muted: #5b6877;
-  --line: #d7dde5; --glass-line: #c9d2de; --glass: rgba(255, 255, 255, .82); --shadow: 0 12px 34px rgba(22, 32, 43, .18);
-  --accent: #1f6fe0; --on-accent: #fff; --control: #fff; --accent-soft: rgba(31, 111, 224, .14); --jake: #eaf1f8;
+  --bg: #fbf3ec; --panel: #fff; --panel2: #f3e6da; --ink: #5c2409; --bright: #3d1704; --muted: #85583a;
+  --line: #e6d3c2; --glass-line: #dcc4ae; --glass: rgba(255, 251, 247, .82); --shadow: 0 12px 34px rgba(60, 28, 8, .18);
+  --accent: #b3470f; --on-accent: #fff; --control: #fff; --accent-soft: rgba(179, 71, 15, .14); --jake: #fbeade;
   --roster-card-bg: #fff; --roster-card-hover: #eef3fa;
   --ok: #1f6d2a; --ok-bg: #dcefd9; --warn: #8a5a00; --warn-bg: #fbeed0; --bad: #8a2818; --bad-bg: #f7d7d2;
   --busy: #8a5a00; --idle: #1f6d2a; --vacant: #6b6a66;
   --chair-l: 32%; --c-mix: 50%;
   --lt-page: var(--bg); --lt-surface: var(--panel); --lt-raised: var(--panel2); --lt-sunken: #eef1f6;
-  --lt-tint: rgba(31, 111, 224, .07); --lt-scrim: rgba(22, 32, 43, .4);
+  --lt-tint: rgba(179, 71, 15, .07); --lt-scrim: rgba(22, 32, 43, .4);
   --lt-ok-bg: var(--ok-bg); --lt-warn-bg: var(--warn-bg); --lt-bad-bg: var(--bad-bg);
   --lt-line: var(--line); --lt-line-strong: var(--glass-line); --lt-line-accent: var(--accent);
   --lt-ok-line: #7fb888; --lt-warn-line: #d3a84a; --lt-bad-line: #d98b7e;
-  --lt-ink: var(--ink); --lt-ink-soft: var(--muted); --lt-accent-ink: #1558b8; --lt-on-accent: var(--on-accent);
+  --lt-ink: var(--ink); --lt-ink-soft: var(--muted); --lt-accent-ink: #8f3608; --lt-on-accent: var(--on-accent);
   --lt-ok-ink: var(--ok); --lt-warn-ink: var(--warn); --lt-bad-ink: var(--bad);
   --lt-shadow: rgba(22, 32, 43, .14); --lt-thumb: rgba(91, 104, 119, .38);
 }
@@ -172,6 +172,17 @@ td.num { text-align: right; font-family: var(--mono); }
 .inline-rename input { min-width: 0; width: 140px; height: 28px; padding: 3px 7px; border-radius: 7px; }
 .inline-rename button { height: 27px; padding: 3px 7px; font-size: .66rem; }
 .roster-rename input { width: 155px; }
+
+/* ---- roster page layout: its status cell holds spawn, remove and the vendor/model editors, so it wraps there and
+   never pushes the columns beside it. The table keeps its own horizontal scroll rather than squeezing headroom to nothing. */
+[data-view="roster"] .scroll { overflow-x: auto; }
+[data-view="roster"] td { white-space: normal; vertical-align: top; padding: 8px; }
+[data-view="roster"] th { white-space: nowrap; }
+[data-view="roster"] td:nth-child(1) { min-width: 9rem; }
+[data-view="roster"] td:nth-child(2) { min-width: 16rem; }
+[data-view="roster"] td:nth-child(2) > .hold-editor { width: 100%; }
+[data-view="roster"] .hold-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 0; }
+[data-view="roster"] .hold-editor input[type="number"] { width: 4.5rem; }
 
 /* ---- board ---- */
 .board { font-family: var(--mono); font-size: .9em; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -393,6 +404,8 @@ body.cockpit-app { overflow: hidden; background:
 .nav-rail { min-height: 0; display: flex; flex-direction: column; gap: 18px; padding: 18px 12px 12px;
   border-right: 1px solid var(--lt-line, rgba(194, 218, 247, .1)); background: var(--lt-surface, rgba(5, 13, 24, .88)); }
 .brand-mark { width: 100%; height: 66px; display: grid; place-items: center; }
+.brand-text { font-family: var(--display); font-size: 1.25rem; line-height: 1.1; color: var(--accent); text-align: center; }
+.brand-short { display: none; font-family: var(--display); font-size: 1.05rem; color: var(--accent); }
 .brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .brand-mark .brand-icon { display: none; }
 .nav-rail nav { display: grid; gap: 4px; }
@@ -445,8 +458,8 @@ body.nav-collapsed #modeNote, body.nav-collapsed #reviewMode { display: none; }
 body.nav-collapsed .app-shell { grid-template-columns: 58px minmax(0, 1fr); }
 body.nav-collapsed .nav-rail { gap: 14px; padding: 14px 7px 9px; }
 body.nav-collapsed .brand-mark { width: 44px; height: 44px; margin: 0 auto; }
-body.nav-collapsed .brand-mark .brand-banner { display: none; }
-body.nav-collapsed .brand-mark .brand-icon { display: block; }
+body.nav-collapsed .brand-text { display: none; }
+body.nav-collapsed .brand-short { display: inline; }
 body.nav-collapsed .nav-item { grid-template-columns: 1fr; place-items: center; padding: 7px 4px; }
 body.nav-collapsed .nav-item > span:not(.nav-icon) { display: none; }
 body.nav-collapsed .nav-item b { position: absolute; top: 2px; right: 2px; }

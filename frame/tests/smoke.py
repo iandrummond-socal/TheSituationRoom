@@ -174,7 +174,7 @@ def toast_checks(tmp):
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, toasts.AUMID_KEY) as k:
         name, icon = winreg.QueryValueEx(k, "DisplayName")[0], winreg.QueryValueEx(k, "IconUri")[0]
-    check("AUMID registered: DisplayName 'The Situation Room', icon on disk", name == "The Situation Room" and pathlib.Path(icon).exists(),
+    check("AUMID registered: DisplayName 'The Rust Room', icon on disk", name == "The Rust Room" and pathlib.Path(icon).exists(),
           {"DisplayName": name, "IconUri": icon})
 
     from winrt.windows.ui.notifications import ToastNotificationManager

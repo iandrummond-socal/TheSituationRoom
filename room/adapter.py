@@ -72,7 +72,7 @@ def ignition(chair, arc, roles, cwd, project):
     held = ", ".join(roles) if roles else "none"
     desk = "You hold DESK: commit and push are yours." if role_table.has_behavior(roles, "commits") else \
            "You do not hold DESK, so commit and push are denied to you."
-    project_label = f"{project} (The Situation Room)" if project == "tsar" else project
+    project_label = f"{project} (The Rust Room)" if project == "tsar" else project
     skill = role_table.ROLE_TABLE[role_table.role_key(roles[0])]["skill"] if roles else None
     who = f"chair {chair}"
     if project == steward.ROOM_ID and chair == steward.PRIMARY:

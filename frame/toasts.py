@@ -22,7 +22,7 @@ import urllib.request
 import winreg
 from xml.sax.saxutils import escape
 
-AUMID, DISPLAY_NAME = "tsar.frame", "The Situation Room"
+AUMID, DISPLAY_NAME = "tsar.frame", "The Rust Room"
 AUMID_KEY = r"Software\Classes\AppUserModelId\tsar.frame"
 POLL_S = 5
 LATE_CAP = 3          # a room first seen after the baseline toasts up to this many open asks one each, more as one summary
