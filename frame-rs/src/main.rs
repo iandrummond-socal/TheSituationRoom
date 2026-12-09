@@ -202,15 +202,40 @@ fn url_answers(url: &str) -> bool {
     std::net::TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
 }
 
+/// The room this project root is registered as: the row whose project_dir is this clone, else the only row there is,
+/// else `tsar`. A machine's own room is not always named tsar (the bundled room takes its id from the clone's folder),
+/// and `--spawn` must start the room that exists rather than one it assumes.
+fn room_id_from(registry: &Path, project_root: &Path) -> Option<String> {
+    let text = std::fs::read(registry).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    let rooms = value.get("rooms")?.as_object()?;
+    let here = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
+    let mut names: Vec<&String> = rooms.keys().collect();
+    for (name, row) in rooms {
+        let Some(dir) = row.get("project_dir").and_then(|v| v.as_str()) else { continue };
+        let there = std::fs::canonicalize(dir).unwrap_or_else(|_| PathBuf::from(dir));
+        if there == here {
+            return Some(name.clone());
+        }
+    }
+    if names.len() == 1 {
+        return names.pop().cloned();
+    }
+    None
+}
+
 fn spawn_room(args: &Args) -> Result<Child> {
+    let registry = tsar_dir().join("machine").join("rooms.json");
+    let room = room_id_from(&registry, &args.project_root).unwrap_or_else(|| "tsar".to_string());
     Command::new(&args.python)
-        .args(["-m", "room", "--room", "tsar"])
+        .args(["-m", "room", "--room", &room])
         .current_dir(&args.project_root)
         .spawn()
         .with_context(|| {
             format!(
-                "starting {} -m room in {}",
+                "starting {} -m room --room {} in {}",
                 args.python,
+                room,
                 args.project_root.display()
             )
         })
@@ -376,6 +401,45 @@ mod tests {
     #[test]
     fn a_shell_word_survives_a_single_quote() {
         assert_eq!(shell_quote("it's"), r#"'it'\''s'"#);
+    }
+
+    fn registry_with(rooms: serde_json::Value) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("frame-rs-rooms-{}-{}", std::process::id(), fastrand()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rooms.json");
+        std::fs::write(&path, serde_json::json!({"version": 1, "rooms": rooms}).to_string()).unwrap();
+        (path, dir)
+    }
+
+    fn fastrand() -> u128 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    }
+
+    #[test]
+    fn the_room_is_the_one_registered_for_this_clone() {
+        let clone = std::env::temp_dir().join("frame-rs-clone");
+        let (path, dir) = registry_with(serde_json::json!({
+            "cloneprobe": {"id": "cloneprobe", "project_dir": "/tmp/frame-rs-other"},
+            "tsar": {"id": "tsar", "project_dir": clone.display().to_string()}
+        }));
+        assert_eq!(room_id_from(&path, &clone).as_deref(), Some("tsar"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn one_row_is_used_even_when_the_path_does_not_match() {
+        let (path, dir) = registry_with(serde_json::json!({"only": {"id": "only", "project_dir": "/nowhere"}}));
+        assert_eq!(room_id_from(&path, Path::new("/somewhere/else")).as_deref(), Some("only"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn two_rows_and_no_match_names_none_so_the_caller_falls_back() {
+        let (path, dir) = registry_with(serde_json::json!({
+            "a": {"id": "a", "project_dir": "/a"}, "b": {"id": "b", "project_dir": "/b"}
+        }));
+        assert_eq!(room_id_from(&path, Path::new("/c")), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

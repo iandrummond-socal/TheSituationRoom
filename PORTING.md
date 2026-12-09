@@ -18,6 +18,8 @@ Verified on this machine (macOS 27.2, Python 3.15, Rust 1.100):
   a menu-bar icon, a global hotkey (Ctrl+Alt+R), hide-on-close, and remembered
   window geometry. On a machine with no profile and no cockpit answering, it
   offers the first run in a Terminal; `--check-setup` prints `set up` / `not set up`.
+  `--spawn` starts the room the registry registers for this clone (the row whose
+  `project_dir` matches, else the only row, else `tsar`), not a hardcoded id.
 - A seat's full lifecycle on a pty: the shim spawns a child, writes its screen
   to `feed.N.vt`, takes injected keys over a Unix socket, and stops verified.
   Carried the real `claude` binary: boot, trust dialog answered by keys,
