@@ -23,7 +23,7 @@ import json
 import os
 from datetime import datetime, timezone
 
-from . import roomconfig
+from . import models, roomconfig
 from .transcript import transcript_path
 
 TAIL_BYTES = 512 * 1024
@@ -217,6 +217,20 @@ def _fresher(got, row):
 
 def context_of(row, handle, now):
     vendor = row.get("vendor")
+    if vendor == "opencode":
+        # An ACP seat reports its own usage after each turn (session/prompt's result), and its window comes from the
+        # sealed catalog: it has no statusline payload and writes no Claude transcript, so neither is read.
+        usage = getattr(handle, "last_usage", None) if handle is not None else None
+        used = (usage or {}).get("totalTokens")
+        if type(used) is not int or used <= 0:
+            return {"error": "the ACP seat has reported no token count yet"}
+        window = None
+        try:
+            window = models.profile("opencode", row.get("model")).window if row.get("model") else None
+        except models.UnknownModel:
+            window = None
+        return {**_shape(used, window, iso(now), "acp usage"), "basis": "acp usage",
+                **({"why": f"{row.get('model')} has no published window"} if window is None else {})}
     if vendor == "codex":
         if handle is None or isinstance(handle, dict):
             return {"error": "a Codex seat on the relay: the room knows no rollout for it"}

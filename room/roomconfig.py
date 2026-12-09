@@ -27,7 +27,7 @@ import tomllib
 from . import arcid, config, models, roles as role_table
 from .roles import ROLES, ROLE_ALIASES, ROLE_ADDRESS, PERMISSIONS, RETIRED_PERMISSIONS, role_key
 
-VENDOR_TAGS = {"claude": "cc", "codex": "cx"}        # a seat id's vendor tag: claude -> cc, codex -> cx
+VENDOR_TAGS = {"claude": "cc", "codex": "cx", "opencode": "go"}   # a seat id's vendor tag: claude -> cc, codex -> cx, opencode -> go
 SEAT_ID = re.compile(r"(?P<role>oc|eng|desk|qca|rev|val)_(?P<tag>cc|cx)(?P<n>[1-9][0-9]*)?")
 LEGACY_OC_LABEL = "OC_cc"          # what bare `oc` was called whatever its vendor; still read inbound for it (oc#247)
 NEW_ROOM_OC = "orch"               # the chair id a New Room's OC is seeded as (P45-13); the old bare `oc` spellings still reach it

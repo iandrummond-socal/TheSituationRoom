@@ -134,3 +134,10 @@ register("claude", (Profile("claude-opus-5-5[1m]", 1_000_000, "claude-opus-5-5")
 # app-server reports no context capacity, so every window is unknown.
 register("codex", (Profile("gpt-5.6-sol"), Profile("gpt-6-sol"), Profile("gpt-6.1-sol"),
                    Profile("gpt-6.1-terra")), fallback="gpt-6.1-sol")
+
+# OpenCode Go: the models a person's OpenCode Go subscription carries, as `opencode models` lists them. The ACP
+# usage update reported a 4M context for subq-savant; the other two have no measured window, so none is claimed.
+register("opencode", (Profile("opencode-go/subq-savant-1.4-free", 4_194_304),
+                      Profile("opencode-go/deepseek-v4.1-flash"),
+                      Profile("opencode-go/iceman-contributor-free")),
+         fallback="opencode-go/subq-savant-1.4-free")

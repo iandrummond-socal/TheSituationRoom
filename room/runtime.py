@@ -25,7 +25,7 @@ from . import receipts as receipts_mod, spool as receipt_spool
 from . import roles as role_table
 from . import checkpoints, desktop, disk_watch, codeboard_model, codeboard_remote, codeboard_share, codeboard_source, codeboard_store, codeboard_targets, codeboard_transfer
 from . import codeboard_activity, codeboard_index, codeboard_language_catalog, codeboard_languages, codeboard_questions, codeboard_semantic, codeboard_tools
-from . import (activity, adapter, agenthours, anchor, arcid, auth_lapse, bridge, canon, changelog, codex, commands, config, context, db, deletes, drift, fable, frame_client, gates, handoff_override, ledger, letters_out, lifecycle, mcp,
+from . import (activity, adapter, agenthours, opencode, anchor, arcid, auth_lapse, bridge, canon, changelog, codex, commands, config, context, db, deletes, drift, fable, frame_client, gates, handoff_override, ledger, letters_out, lifecycle, mcp,
                memory, migrate, mode, native, native_watch, occupancy, pager, prompts, prune_rules, remote, requests, reviews, roomconfig, roster_seed, runner_poll, second_read, seatreg, silence, steward, steward_emit, steward_heal, steward_link, steward_pushpull, steward_seat, steward_settings, steward_timers, steward_vacancy, steward_watch, stream, telegram, utilization,
                vendors, worktrees)
 from .approve import Approvals, cap_input
@@ -703,6 +703,14 @@ def _boot(port, stop, held, started, started_at):
         db.record(log, store, frm="room", to=roomconfig.current().oversight_to(arc_of(chair)), kind="system", arc=arc_of(chair),
                   body=text, meta=dict(meta, event=event, chair=chair, **({"generation": generation} if generation else {})))
 
+    def seat_adapter(chair, cfg_of=roomconfig.current, **kw):
+        """One chair's adapter by its vendor: the Claude pane or stream, or an OpenCode ACP seat. The ACP seat is
+        wired to the same `judge` the Codex app-server uses, so one rule set answers every vendor's tool calls."""
+        row = cfg_of().chairs.get(chair)
+        if row is not None and row.vendor == "opencode":
+            return opencode.OpenCodeAdapter(chair, emit=stream_event, judge=judge, **kw)
+        return claude_adapter(chair, cfg_of=cfg_of, **kw)
+
     def claude_adapter(chair, cfg_of=roomconfig.current, **kw):
         """A seat with `stream = true` in `cfg_of()` is built as a daemon-owned stream-json process (Wake C); every other seat is a pane."""
         if cfg_of().stream_of(chair):
@@ -725,13 +733,14 @@ def _boot(port, stop, held, started, started_at):
                     label_of=lambda chair: roomconfig.remote_label(chair, cfg_of()))
 
     claude_kw = claude_kw_of(roomconfig.current)
-    seating.adapters = adapter.build(cfg.vendor_chairs("claude"), fleet, make=claude_adapter, **claude_kw)
+    seating.adapters = adapter.build((*cfg.vendor_chairs("claude"), *cfg.vendor_chairs("opencode")), fleet,
+                                     make=seat_adapter, **claude_kw)
     for a in seating.adapters.values():
         a.observe(codex_event)                  # a pane pushes nothing (its transcript is read); an app-server does
 
     def make_adapter(chair, row):
         """oc#50: a seat added live gets the adapter a boot-time chair of its vendor gets, wired the same way."""
-        a = fleet.add(chair) if row.vendor == "codex" else claude_adapter(chair, **claude_kw)
+        a = fleet.add(chair) if row.vendor == "codex" else seat_adapter(chair, **claude_kw)
         a.observe(codex_event)
         return a
 
@@ -758,7 +767,7 @@ def _boot(port, stop, held, started, started_at):
             # a row without one is the fleet's pinned binary. An unregistered id raises, so the handoff is refused by name.
             a = fleet.make(chair, lambda c: view().model_of(c), vendors.manifest_of(row.exe) if row.exe else codex.MANIFEST)
         else:
-            a = claude_adapter(chair, cfg_of=view, **claude_kw_of(view))
+            a = seat_adapter(chair, cfg_of=view, **claude_kw_of(view))
         a.observe(codex_event)
         return a
 
@@ -930,8 +939,10 @@ def _boot(port, stop, held, started, started_at):
         ref, now = o.ref(chair), time.time()
         if ref is None or ref.booting is not None or not ref.session_id:
             return None
-        vendor = "claude" if chair in roomconfig.current().vendor_chairs("claude") else "codex"
-        row = {"vendor": vendor, "session_id": ref.session_id, "cwd": str(seating.workspace(chair)), "state": "occupied"}
+        seat = roomconfig.current().chairs.get(chair)          # the chair's own vendor: a Claude seat reads no rollout,
+        vendor = seat.vendor if seat is not None else "claude"   # and an ACP seat has neither statusline nor transcript
+        row = {"vendor": vendor, "session_id": ref.session_id, "cwd": str(seating.workspace(chair)), "state": "occupied",
+               **({"model": roomconfig.current().model_of(chair)} if vendor == "opencode" else {})}
         handle = None if vendor == "claude" else getattr(ref, "handle", None)
         return cap_input(ref, context.context_of(row, handle, now), o._started, now, row["cwd"], vendor)
 
