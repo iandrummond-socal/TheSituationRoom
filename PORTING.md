@@ -507,6 +507,13 @@ Ordered by what a person would hit first:
    credentials. It needs a Unix socket and the macOS keychain.
 5. **Chrome/layout integration.** `room/layout.py` drives a Chrome app window on
    Windows. The Rust shell replaces that surface.
-6. **Test suite.** 3180 tests run on macOS with a scratch registry; about 1000
-   fail, most on Windows path, case-folding and win32 assumptions in the tests
-   themselves. They are the map of the remaining engine work.
+6. **Test suite.** The whole suite runs on macOS with a scratch registry: 9610
+   tests, of which 805 distinct cases fail (measured 12-9; it was 1182 before the
+   two fixes below, and 378 cases were fixed by them). The failures are mostly the
+   tests asserting Windows: 513 case-failures name a `C:` path, 126 run PowerShell
+   or a `.ps1`, 78 use a Win32 API (`ctypes.WinDLL`, `msvcrt`), and the rest are
+   deeper fixture mismatches. Two kinds of work, not one: make the Windows-shaped
+   tests platform-aware (a `skipUnless(win32)` where Windows is the subject, a
+   platform path where it is a fixture), and fix what they expose about the engine.
+   The first real find was canon refusing every path under a symlinked ancestor —
+   on macOS that is `/tmp`, and the system temp dir every test uses.
