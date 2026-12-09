@@ -213,23 +213,63 @@ def switchboard_env(product_root):
     return env
 
 
-def start_switchboard(app_root, product_root, dry_run=False, port=PORT):
-    """-> "already up" | "started". A fresh start is detached, logs beside the app root, and is proved by the caller."""
+AGENT_ENV = ("ROOM_HOME", "ROOM_REGISTRY", "ROOM_MACHINE_CONFIG", "ROOM_ID", "SWITCHBOARD_PORT")
+
+
+def _agent_env(env):
+    """The plist's EnvironmentVariables: only the profile's own variables. A plist is a readable file, so tokens and the
+    rest of the daemon's environment never go in it (PATH and PYTHONPATH are added by room.launchd)."""
+    return {name: env[name] for name in AGENT_ENV if env.get(name)}
+
+
+def start_switchboard(app_root, product_root, dry_run=False, port=PORT, login_agent=None, env=None):
+    """-> "already up" | "started" | "started (login agent)". On macOS the agent is the preferred start: it is what
+    brings the switchboard back after a reboot. A port already served keeps whatever serves it and only installs the
+    agent for the next login. `login_agent` None means "yes on macOS, no elsewhere"."""
+    login_agent = (sys.platform == "darwin") if login_agent is None else login_agent
+    env = env or switchboard_env(product_root)
+    if login_agent:
+        from . import launchd
+        if listening(port):
+            try:
+                inner = launchd.install(sys.executable, product_root, env=_agent_env(env), dry_run=dry_run)
+            except launchd.LaunchdError as exc:
+                return f"already up; the login agent was not installed ({exc})"
+            return f"already up; login agent {inner['loaded']}"
+        if dry_run:
+            return "started (login agent)"
+        try:
+            launchd.install(sys.executable, product_root, env=_agent_env(env))
+        except launchd.LaunchdError as exc:
+            raise FirstRunError(f"the switchboard's login agent was not installed: {exc}") from None
+        wait_for_port(port)
+        return "started (login agent)"
     if listening(port):
         return "already up"
     if dry_run:
         return "started"
     argv = [sys.executable, "-m", "room.switchboard"]
     try:
-        _detached(argv, pathlib.Path(app_root) / "switchboard.log", env=switchboard_env(product_root))
+        _detached(argv, pathlib.Path(app_root) / "switchboard.log", env={**env, "PYTHONPATH": str(product_root)})
     except OSError as exc:
         raise FirstRunError(f"the switchboard would not start: {exc}") from exc
     return "started"
 
 
+def wait_for_port(port=PORT, timeout=PROVE_TIMEOUT_S):
+    """Block until something listens on the port, or refuse by name. launchd's own start is quick but not instant."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if listening(port):
+            return True
+        time.sleep(0.25)
+    raise FirstRunError(f"nothing listened on 127.0.0.1:{port} within {timeout:g}s after the login agent was loaded; "
+                        f"see {install.default_root() / 'switchboard.log'}")
+
+
 def run(repo, app_root=None, secret_flags=None, vendors=VENDOR_DEFAULT, dry_run=False, replace_forwarder=False,
         replace_python=False, universal=None, docs=None, vendor_run=None, starter=None, prover=None, profile_run=None,
-        bundled=False):
+        bundled=False, login_agent=None):
     """-> the report. Raises FirstRunError before any vendor write when a step it depends on failed."""
     repo = pathlib.Path(repo)
     out = {"app_root": str(app_root) if app_root else None, "dry_run": dry_run}
@@ -255,7 +295,8 @@ def run(repo, app_root=None, secret_flags=None, vendors=VENDOR_DEFAULT, dry_run=
         out["canon"] = "not asked (dry run)"
         out["vendors"] = {name: "not written (dry run)" for name in vendors}
         return out
-    out["switchboard"] = starter(app_root, repo, dry_run)
+    out["switchboard"] = starter(app_root, repo, dry_run) if login_agent is None else \
+        starter(app_root, repo, dry_run, login_agent=login_agent)
     out["canon"] = prover()
     out["vendors"] = vendor_run(set(vendors), python=str(sys.executable), forwarder=str(app_root / install.STDIO_LAUNCHER),
                                 flag=True)
@@ -274,6 +315,8 @@ def main(argv=None):
     parser.add_argument("--universal-docs", nargs="+", metavar="NAME.md")
     parser.add_argument("--bundled-room", action="store_true",
                         help="on a machine with no profile, also arm the product's own room trigger")
+    parser.add_argument("--no-login-agent", action="store_true",
+                        help="start the switchboard detached instead of as a macOS login agent")
     parser.add_argument("--replace-forwarder", action="store_true")
     parser.add_argument("--replace-python", action="store_true")
     args = parser.parse_args(argv)
@@ -287,7 +330,8 @@ def main(argv=None):
         if not args.dry_run:
             vendor_mcp.signed_in(args.yes, sys.stdin, sys.stdout)      # the same yes as vendor_mcp's own step
         report = run(repo, args.app_root, args.secret_flags, vendors, args.dry_run, args.replace_forwarder,
-                     args.replace_python, args.universal, args.universal_docs, bundled=args.bundled_room)
+                     args.replace_python, args.universal, args.universal_docs, bundled=args.bundled_room,
+                     login_agent=(False if args.no_login_agent else None))
     except (FirstRunError, vendor_mcp.VendorError) as exc:
         print(f"firstrun: {exc}", file=sys.stderr)
         return 1

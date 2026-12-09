@@ -153,7 +153,7 @@ is the first-run work below, now measured rather than assumed.
 | interpreter | `python.txt` | `<data>/TSaR/app/python.txt` |
 | forwarder | `canon_stdio.py`, importing this clone by absolute path | `<data>/TSaR/app/canon_stdio.py` |
 | canon flag | `{"canon": true}`, merged into the owner's flags | `<data>/TSaR/switchboard_secret/flags.json` |
-| switchboard | started detached, log beside the app root | `127.0.0.1:8780` |
+| switchboard | a macOS login agent (`room.launchd`), loaded now and kept alive; `--no-login-agent` starts it detached | `~/Library/LaunchAgents/com.tsar.switchboard.plist` |
 | vendor entries | `tsar` for Claude (through its CLI) and Codex (append-only) | the person's own configs |
 
 Step 0 is `room.init` and only runs on a machine that has no profile; it needs the person's own
@@ -229,6 +229,26 @@ Two defects this exposed, both fixed:
 - `python -m room.switchboard` refused on a machine whose registry has no rows (`room 'tsar' has no
   row`), because `config` binds `ROOM_HOME` at import. `firstrun` starts it with the dev room's
   default home when no row exists, and leaves `ROOM_HOME` alone once one does.
+
+### The switchboard after a reboot
+
+`room.launchd` is the macOS counterpart of the product's Windows task: a `LaunchAgents` plist that
+runs `python -m room.switchboard` at login and keeps it alive. First run installs and loads it;
+`python -m room.launchd status|install|uninstall` is the same thing by hand.
+
+```text
+$ python3 -m room.launchd install
+{"path": "~/Library/LaunchAgents/com.tsar.switchboard.plist", "wrote": true, "loaded": "loaded"}
+$ python3 -m room.launchd status
+{"installed": true, "loaded": true, "detail": "pid = 12580"}
+$ kill 12580; sleep 6; python3 -m room.launchd status
+{"installed": true, "loaded": true, "detail": "pid = 12622"}      # KeepAlive brought it back
+```
+
+The plist carries only the profile's own variables (`ROOM_HOME`, `ROOM_REGISTRY`,
+`ROOM_MACHINE_CONFIG`, `ROOM_ID`, `SWITCHBOARD_PORT`) plus `PATH` and `PYTHONPATH`: a plist is a
+readable file, so the daemon's whole environment — tokens included — never goes in it. A plist
+that exists without `room.launchd`'s marker is someone else's and is refused, never overwritten.
 
 ### A seat the room judges
 
@@ -315,13 +335,12 @@ cd frame-rs && cargo run -- --spawn --project-root ..
 
 Ordered by what a person would hit first:
 
-1. **The rest of first run.** `room/firstrun.py` now does all of it on a bare machine: the
-   profile (room.init), the interpreter file, the canon forwarder, the canon flag,
-   the switchboard, the product's own room trigger, and both vendor entries — verified
-   by a fresh clone booting and serving. The shell offers it (startup dialog and a
-   tray item) when no profile exists and no cockpit answers. Still missing: starting
-   the switchboard at login (launchd, where the product has a Windows task), and an
-   in-app first-run form, so the Terminal is not the only surface.
+1. **The rest of first run.** `room/firstrun.py` does all of it on a bare machine: the profile
+   (room.init), the interpreter file, the canon forwarder, the canon flag, the switchboard
+   (as a launchd login agent), the product's own room trigger, and both vendor entries —
+   verified by a fresh clone booting and serving. The shell offers it (startup dialog and a
+   tray item) when no profile exists and no cockpit answers. Still missing: an in-app
+   first-run form, so the Terminal is not the only surface.
 2. **Vendor seats end to end.** A Claude chair seats and its boot reads are judged
    by the room; a Write lands under the room's rules. Still unmeasured: a
    room-side *deny* reaching a Claude tool call (the chair declined on its own
