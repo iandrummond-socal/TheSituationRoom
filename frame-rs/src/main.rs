@@ -5,11 +5,16 @@
 //! menu bar on close, and remembers where the window was.
 //!
 //!     tsar-frame [--url http://127.0.0.1:8787/] [--spawn] [--project-root DIR] [--python PATH]
+//!                [--check-setup]
 //!
 //! --spawn starts `python -m room --room tsar` in the project root and stops it on quit.
+//! On a machine with no profile (no app root, no registry) it offers the first run in a
+//! Terminal — `python -m room.firstrun` asks for the person's universal docs and the vendor
+//! consent there, because neither is a thing a shell can answer for them. `--check-setup`
+//! prints `set up` or `not set up` and exits, so the check is testable without a window.
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command},
     sync::{
         Arc,
@@ -45,6 +50,7 @@ struct Args {
     spawn: bool,
     project_root: PathBuf,
     python: String,
+    check_setup: bool,
 }
 
 fn parse_args() -> Args {
@@ -53,12 +59,14 @@ fn parse_args() -> Args {
         spawn: false,
         project_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         python: "python3".to_string(),
+        check_setup: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--url" => args.url = it.next().unwrap_or_default(),
             "--spawn" => args.spawn = true,
+            "--check-setup" => args.check_setup = true,
             "--project-root" => {
                 if let Some(value) = it.next() {
                     args.project_root = PathBuf::from(value);
@@ -75,13 +83,67 @@ fn parse_args() -> Args {
     args
 }
 
-fn data_dir() -> PathBuf {
+fn local_appdata() -> PathBuf {
+    if let Ok(base) = std::env::var("LOCALAPPDATA") {
+        if !base.is_empty() {
+            return PathBuf::from(base);            // room/userdirs binds it; a scratch profile sets it
+        }
+    }
     std::env::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("Library")
         .join("Application Support")
-        .join("TSaR")
-        .join("frame")
+}
+
+fn tsar_dir() -> PathBuf {
+    local_appdata().join("TSaR")
+}
+
+fn data_dir() -> PathBuf {
+    tsar_dir().join("frame")
+}
+
+/// True once first run has written the interpreter file and the machine registry: the two files that say a
+/// profile exists. The canon entry and the switchboard are checked by first run itself, not by the shell.
+fn is_set_up() -> bool {
+    let dir = tsar_dir();
+    dir.join("app").join("python.txt").is_file() && dir.join("machine").join("rooms.json").is_file()
+}
+
+/// One AppleScript string literal's contents: a backslash or a quote would end the script early.
+fn applescript_string(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// A POSIX shell word, single-quoted.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// The first run opens in a Terminal: it asks for the person's universal docs and prints the vendor consent,
+/// and neither is a thing the shell can answer for them.
+fn run_first_run(project_root: &Path, python: &str) {
+    let command = format!(
+        "cd {} && {} -m room.firstrun",
+        shell_quote(&project_root.display().to_string()),
+        shell_quote(python)
+    );
+    let script = format!(
+        "tell application \"Terminal\"\nactivate\ndo script \"{}\"\nend tell",
+        applescript_string(&command)
+    );
+    let _ = Command::new("osascript").args(["-e", &script]).spawn();
+}
+
+/// Ask before doing anything: a machine that is not set up still opens the window it was asked for.
+fn offer_first_run(project_root: &Path, python: &str) {
+    let script = "display dialog \"This Mac is not set up for The Rust Room yet. First run asks for your universal docs and the vendor entries, so it runs in a Terminal. Set it up now?\" buttons {\"Later\", \"Set up\"} default button \"Set up\" with title \"The Rust Room\"";
+    let Ok(out) = Command::new("osascript").args(["-e", script]).output() else {
+        return;
+    };
+    if String::from_utf8_lossy(&out.stdout).contains("Set up") {
+        run_first_run(project_root, python);
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -125,6 +187,21 @@ fn save_geometry(window: &Window) {
     );
 }
 
+/// True when the cockpit is already answering: a machine running a scratch or manual profile is functional even
+/// without the machine-level profile, and the shell must not nag about a setup that is not blocking anything.
+fn url_answers(url: &str) -> bool {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse::<u16>().unwrap_or(80)),
+        None => (authority, 80),
+    };
+    let Ok(address) = format!("{host}:{port}").parse::<std::net::SocketAddr>() else {
+        return false;
+    };
+    std::net::TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
+}
+
 fn spawn_room(args: &Args) -> Result<Child> {
     Command::new(&args.python)
         .args(["-m", "room", "--room", "tsar"])
@@ -147,7 +224,14 @@ fn raise(window: &Window) {
 
 fn main() -> Result<()> {
     let args = parse_args();
-    let mut room: Option<Child> = if args.spawn {
+    if args.check_setup {
+        println!("{}", if is_set_up() { "set up" } else { "not set up" });
+        return Ok(());
+    }
+    if !is_set_up() && !url_answers(&args.url) {
+        offer_first_run(&args.project_root, &args.python);      // a cockpit already answering is not blocked by it
+    }
+    let mut room: Option<Child> = if args.spawn && is_set_up() {
         Some(spawn_room(&args)?)
     } else {
         None
@@ -180,8 +264,9 @@ fn main() -> Result<()> {
     let tray_menu = Menu::new();
     let show = MenuItem::new("Show The Rust Room", true, None);
     let reload = MenuItem::new("Reload", true, None);
+    let setup = MenuItem::new("First run…", true, None);
     let quit = MenuItem::new("Quit", true, None);
-    tray_menu.append_items(&[&show, &reload, &PredefinedMenuItem::separator(), &quit])?;
+    tray_menu.append_items(&[&show, &reload, &setup, &PredefinedMenuItem::separator(), &quit])?;
     let icon = tray_icon::Icon::from_rgba(menu_bar_icon(), 22, 22)?;
     let _tray = TrayIconBuilder::new()
         .with_menu(Box::new(tray_menu))
@@ -196,7 +281,10 @@ fn main() -> Result<()> {
     let quitting = Arc::new(AtomicBool::new(false));
     let show_id = show.id().clone();
     let reload_id = reload.id().clone();
+    let setup_id = setup.id().clone();
     let quit_id = quit.id().clone();
+    let setup_root = args.project_root.clone();
+    let setup_python = args.python.clone();
     let menu_events = MenuEvent::receiver();
     let hotkey_events = GlobalHotKeyEvent::receiver();
 
@@ -217,6 +305,8 @@ fn main() -> Result<()> {
                         raise(&window);
                     } else if event.id == reload_id {
                         let _ = webview.reload();
+                    } else if event.id == setup_id {
+                        run_first_run(&setup_root, &setup_python);
                     } else if event.id == quit_id {
                         quitting.store(true, Ordering::SeqCst);
                         *control_flow = ControlFlow::Exit;
@@ -272,4 +362,24 @@ fn menu_bar_icon() -> Vec<u8> {
         }
     }
     rgba
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_applescript_literal_keeps_its_own_quotes() {
+        assert_eq!(applescript_string(r#"a"b\c"#), r#"a\"b\\c"#);
+    }
+
+    #[test]
+    fn a_shell_word_survives_a_single_quote() {
+        assert_eq!(shell_quote("it's"), r#"'it'\''s'"#);
+    }
+
+    #[test]
+    fn a_closed_port_does_not_answer() {
+        assert!(!url_answers("http://127.0.0.1:1/"), "nothing listens on 1");
+    }
 }

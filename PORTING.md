@@ -16,7 +16,8 @@ Verified on this machine (macOS 27.2, Python 3.15, Rust 1.100):
   `http://127.0.0.1:8787/` (HTTP 200, `/api/rooms` 200).
 - `frame-rs` builds and runs: a `wry`/`tao` webview window around the room URL,
   a menu-bar icon, a global hotkey (Ctrl+Alt+R), hide-on-close, and remembered
-  window geometry.
+  window geometry. On a machine with no profile and no cockpit answering, it
+  offers the first run in a Terminal; `--check-setup` prints `set up` / `not set up`.
 - A seat's full lifecycle on a pty: the shim spawns a child, writes its screen
   to `feed.N.vt`, takes injected keys over a Unix socket, and stops verified.
   Carried the real `claude` binary: boot, trust dialog answered by keys,
@@ -317,9 +318,10 @@ Ordered by what a person would hit first:
 1. **The rest of first run.** `room/firstrun.py` now does all of it on a bare machine: the
    profile (room.init), the interpreter file, the canon forwarder, the canon flag,
    the switchboard, the product's own room trigger, and both vendor entries — verified
-   by a fresh clone booting and serving. Still missing: starting the switchboard at
-   login (launchd, where the product has a Windows task), and the Rust shell calling
-   first run with the person's consent instead of a terminal command.
+   by a fresh clone booting and serving. The shell offers it (startup dialog and a
+   tray item) when no profile exists and no cockpit answers. Still missing: starting
+   the switchboard at login (launchd, where the product has a Windows task), and an
+   in-app first-run form, so the Terminal is not the only surface.
 2. **Vendor seats end to end.** A Claude chair seats and its boot reads are judged
    by the room; a Write lands under the room's rules. Still unmeasured: a
    room-side *deny* reaching a Claude tool call (the chair declined on its own
