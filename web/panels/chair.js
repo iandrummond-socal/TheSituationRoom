@@ -785,7 +785,13 @@ export function mount(body, opts = {}) {
       countEl.textContent = `${lines} lines · cursor ${cursor}${r.total != null ? " of " + r.total : ""}`;
       if (activityCountEl) activityCountEl.textContent = activityCount();
       if (conversationCountEl) conversationCountEl.textContent = conversationCount();
-      if (!lines && !(r.lines || []).length && !scroll.children.length) scroll.innerHTML = `<div class="empty">transcript is empty so far</div>`;
+      if (!lines && !(r.lines || []).length && !scroll.children.length) {
+        scroll.innerHTML = "";
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = r.note || "transcript is empty so far";     // the daemon may say why a seat has none
+        scroll.appendChild(empty);
+      }
       else if (added) { const e = scroll.querySelector(".empty"); if (e) e.remove(); }
       // A long backlog: keep pulling pages without waiting for the next tick. The daemon skips
       // vendor bookkeeping lines, so `lines` can be short while `cursor` still moves.

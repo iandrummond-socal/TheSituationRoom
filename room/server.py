@@ -1089,11 +1089,16 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, {"boot_id": store.boot_id, "event": ev})
 
     def _resolve_chair(self, key):
-        """A roster row by instance, exact session id, display name, or a session-id prefix of 8+."""
+        """A roster row by instance, exact session id, display name, or a session-id prefix of 8+.
+
+        A session id is matched without regard to case: Claude's are lower-case hex, but an OpenCode session is base62
+        (`ses_...ByjyZCa5hIGo`) and a caller that lower-cases one — the cockpit did — would not find its own chair."""
         rows = self.server.store.roster
-        for pick in (lambda r: r.get("instance") == key, lambda r: r.get("session_id") == key,
+        folded = key.lower()
+        for pick in (lambda r: r.get("instance") == key,
+                     lambda r: (r.get("session_id") or "").lower() == folded,
                      lambda r: r.get("name") == key,
-                     lambda r: len(key) >= 8 and (r.get("session_id") or "").startswith(key)):
+                     lambda r: len(key) >= 8 and (r.get("session_id") or "").lower().startswith(folded)):
             hits = [r for r in rows if pick(r)]
             if len(hits) == 1:
                 return hits[0]
@@ -1105,6 +1110,13 @@ class Handler(BaseHTTPRequestHandler):
         since = self._int(q, "since", 0)
         limit = self._int(q, "limit", 200, 1, 2000)
         row = self._resolve_chair(key)
+        if (row.get("vendor") or "claude") == "opencode":
+            # An ACP seat (OpenCode) has no transcript file: its turns stream over the protocol and the room keeps what
+            # it said as events. Answering 200 with the reason keeps the panel from drawing a red "unreadable" for a
+            # seat that is working exactly as designed.
+            return self._send(200, {"cursor": since, "total": 0, "lines": [], "session_id": row.get("session_id"),
+                                    "chair": row.get("chair"), "path": None,
+                                    "note": "an OpenCode seat streams its conversation; there is no transcript file to read"})
         # The adapter says where its transcript is and which compactor draws it: the room chair's own, or, for a
         # seat outside the room, the adapter of the row's vendor.
         kind = self.server.adapters.get(row.get("chair")) if row.get("origin") == "room" else None
