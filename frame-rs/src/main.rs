@@ -51,6 +51,7 @@ struct Args {
     project_root: PathBuf,
     python: String,
     check_setup: bool,
+    check_notify: bool,
 }
 
 /// The clone the machine profile names (`config.json`'s product_root), for a launch that has no useful working
@@ -70,6 +71,7 @@ fn parse_args() -> Args {
             .unwrap_or_else(|| PathBuf::from(".")),
         python: "python3".to_string(),
         check_setup: false,
+        check_notify: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -77,6 +79,7 @@ fn parse_args() -> Args {
             "--url" => args.url = it.next().unwrap_or_default(),
             "--spawn" => args.spawn = true,
             "--check-setup" => args.check_setup = true,
+            "--check-notify" => args.check_notify = true,
             "--project-root" => {
                 if let Some(value) = it.next() {
                     args.project_root = PathBuf::from(value);
@@ -199,6 +202,15 @@ fn save_geometry(window: &Window) {
 
 /// True when the cockpit is already answering: a machine running a scratch or manual profile is functional even
 /// without the machine-level profile, and the shell must not nag about a setup that is not blocking anything.
+fn url_port(url: &str) -> Option<u16> {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    match authority.rsplit_once(':') {
+        Some((_, port)) => port.parse::<u16>().ok(),
+        None => Some(80),
+    }
+}
+
 fn url_answers(url: &str) -> bool {
     let rest = url.split("://").nth(1).unwrap_or(url);
     let authority = rest.split('/').next().unwrap_or(rest);
@@ -210,6 +222,32 @@ fn url_answers(url: &str) -> bool {
         return false;
     };
     std::net::TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
+}
+
+fn room_home_from(registry: &Path, room_id: &str) -> Option<PathBuf> {
+    let text = std::fs::read(registry).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    value.get("rooms")?.get(room_id)?.get("room_home")?.as_str().map(PathBuf::from)
+}
+
+/// Where to poll and with which token: this clone's room, its home from the registry, and the room's own token.
+fn notification_target(args: &Args) -> Option<(u16, String)> {
+    let port = url_port(&args.url)?;
+    // ROOM_HOME names the home outright: a scratch or hand-run profile has no machine registry row, and its token is
+    // still the only thing needed to read the room's own state.
+    let home = match std::env::var("ROOM_HOME") {
+        Ok(value) if !value.is_empty() => PathBuf::from(value),
+        _ => {
+            if !is_set_up() {
+                return None;
+            }
+            let registry = tsar_dir().join("machine").join("rooms.json");
+            let room = room_id_from(&registry, &args.project_root)?;
+            room_home_from(&registry, &room)?
+        }
+    };
+    let token = std::fs::read_to_string(home.join("state").join("room.token")).ok()?;
+    Some((port, token.trim().to_string()))
 }
 
 /// The room this project root is registered as: the row whose project_dir is this clone, else the only row there is,
@@ -251,6 +289,179 @@ fn spawn_room(args: &Args) -> Result<Child> {
         })
 }
 
+
+// ---- notifications ---------------------------------------------------------------------------------------------
+// The Windows frame toasts three things (frame/toasts.py): a Desk ask waiting on the owner, a phase passing, and a
+// seat's `say to=desktop`. The macOS shell does the first and the third: those are the two where silence costs
+// something. A phase passing is visible on the board the moment the window is looked at, so it does not page anyone.
+//
+// No dependency for HTTP: the room is 127.0.0.1, HTTP/1.1, and `Connection: close`, so a thirty-line GET is enough.
+// The token is the room's own (state/room.token), read from the home the registry gives this clone.
+
+fn http_get(port: u16, path: &str, token: &str) -> Option<String> {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Room-Token: {token}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).ok()?;
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let (head, rest) = raw.split_at(split + 4);
+    let text = String::from_utf8_lossy(head).to_ascii_lowercase();
+    if !text.starts_with("http/1.1 200") && !text.starts_with("http/1.0 200") {
+        return None;
+    }
+    let length = text
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+    let body = match length {
+        Some(n) if n <= rest.len() => &rest[..n],
+        _ => rest,
+    };
+    Some(String::from_utf8_lossy(body).into_owned())
+}
+
+/// The open Desk asks as (id, one line for a person): the first open item's text, capped, from whom.
+fn desk_asks(state: &str) -> Vec<(String, String)> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(state) else {
+        return Vec::new();
+    };
+    let Some(rows) = value.get("desk").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        let Some(id) = row.get("id").and_then(|v| v.as_str()) else { continue };
+        let item = row
+            .get("items")
+            .and_then(|v| v.as_array())
+            .and_then(|items| items.iter().find(|i| i.get("state").and_then(|s| s.as_str()) == Some("open")))
+            .and_then(|i| i.get("text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("an ask");
+        let from = row.get("from").and_then(|v| v.as_str()).unwrap_or("the room");
+        out.push((id.to_string(), format!("{from} asks: {}", one_line(item, 180))));
+    }
+    out
+}
+
+/// A desktop notice: (texts, the highest seq seen). `/api/notices` answers {"notices": [{id, seq, from, body}]}.
+fn desktop_notices(body: &str) -> (Vec<String>, u64) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return (Vec::new(), 0);
+    };
+    let Some(rows) = value.get("notices").and_then(|v| v.as_array()) else {
+        return (Vec::new(), 0);
+    };
+    let mut texts = Vec::new();
+    let mut seq = 0;
+    for row in rows {
+        seq = seq.max(row.get("seq").and_then(|v| v.as_u64()).unwrap_or(0));
+        let from = row.get("from").and_then(|v| v.as_str()).unwrap_or("the room");
+        let body = row.get("body").and_then(|v| v.as_str()).unwrap_or("");
+        if !body.is_empty() {
+            texts.push(format!("{from}: {}", one_line(body, 180)));
+        }
+    }
+    (texts, seq)
+}
+
+fn one_line(text: &str, cap: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= cap {
+        return flat;
+    }
+    let cut: String = flat.chars().take(cap.saturating_sub(1)).collect();
+    format!("{cut}…")
+}
+
+/// One macOS notification. The body is escaped for the AppleScript string; nothing else about it is interpreted.
+fn notify(title: &str, body: &str) {
+    let script = format!(
+        "display notification \"{}\" with title \"{}\"",
+        applescript_string(body),
+        applescript_string(title)
+    );
+    let _ = Command::new("osascript").args(["-e", &script]).spawn();
+}
+
+#[derive(Default)]
+struct Notified {
+    /// The asks already shown, so a relaunch does not repeat the ones still open.
+    asks: std::collections::BTreeSet<String>,
+    /// The last desktop notice picked up, and whether the first poll has happened (a first run says nothing).
+    after: u64,
+    seeded: bool,
+}
+
+fn notified_path() -> PathBuf {
+    data_dir().join("notified.json")
+}
+
+fn load_notified(path: &Path) -> Notified {
+    let Ok(text) = std::fs::read_to_string(path) else { return Notified::default() };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return Notified::default() };
+    Notified {
+        asks: value
+            .get("asks")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default(),
+        after: value.get("after").and_then(|v| v.as_u64()).unwrap_or(0),
+        seeded: true,
+    }
+}
+
+fn save_notified(path: &Path, notified: &Notified) {
+    let value = json!({"asks": notified.asks.iter().collect::<Vec<_>>(), "after": notified.after});
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, serde_json::to_vec(&value).unwrap_or_default());
+}
+
+/// Poll the room and notify: a Desk ask the owner has not seen, and a seat's `say to=desktop`.
+/// `stop` is set when the shell quits; nothing is sent after it.
+fn notify_loop(port: u16, token: String, stop: Arc<AtomicBool>) {
+    let path = notified_path();
+    let mut notified = load_notified(&path);
+    let mut first = !notified.seeded;
+    while !stop.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_secs(10));
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        if let Some(state) = http_get(port, "/api/state", &token) {
+            let asks = desk_asks(&state);
+            let open: std::collections::BTreeSet<String> = asks.iter().map(|(id, _)| id.clone()).collect();
+            if !first {
+                for (id, line) in &asks {
+                    if !notified.asks.contains(id) {
+                        notify("The room is waiting on you", line);
+                    }
+                }
+            }
+            notified.asks = open;                      // bounded: only what is open right now
+        }
+        if let Some(body) = http_get(port, &format!("/api/notices?after={}", notified.after), &token) {
+            let (texts, seq) = desktop_notices(&body);
+            if !first {
+                for line in texts {
+                    notify("The Rust Room", &line);
+                }
+            }
+            if seq > notified.after {
+                notified.after = seq;
+            }
+        }
+        first = false;
+        save_notified(&path, &notified);
+    }
+}
+
 fn raise(window: &Window) {
     window.set_visible(true);
     window.set_minimized(false);
@@ -261,6 +472,19 @@ fn main() -> Result<()> {
     let args = parse_args();
     if args.check_setup {
         println!("{}", if is_set_up() { "set up" } else { "not set up" });
+        return Ok(());
+    }
+    if args.check_notify {
+        // One poll, printed: what a notification would say, without sending one. The same parse the loop uses.
+        let Some((port, token)) = notification_target(&args) else {
+            println!("no room to notify about");
+            return Ok(());
+        };
+        let asks = http_get(port, "/api/state", &token).map(|s| desk_asks(&s)).unwrap_or_default();
+        let (notices, seq) = http_get(port, &format!("/api/notices?after=0"), &token)
+            .map(|b| desktop_notices(&b))
+            .unwrap_or((Vec::new(), 0));
+        println!("{}", json!({"asks": asks, "notices": notices, "after": seq}));
         return Ok(());
     }
     if !is_set_up() && !url_answers(&args.url) {
@@ -313,6 +537,12 @@ fn main() -> Result<()> {
     let hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyR);
     let _ = hotkey_manager.register(hotkey);
 
+    let notify_stop = Arc::new(AtomicBool::new(false));
+    if let Some((port, token)) = notification_target(&args) {
+        let stop = notify_stop.clone();
+        std::thread::spawn(move || notify_loop(port, token, stop));
+    }
+
     let quitting = Arc::new(AtomicBool::new(false));
     let show_id = show.id().clone();
     let reload_id = reload.id().clone();
@@ -360,6 +590,7 @@ fn main() -> Result<()> {
                 deadline = Instant::now();
             }
             Event::LoopDestroyed => {
+                notify_stop.store(true, Ordering::SeqCst);
                 save_geometry(&window);
                 if let Some(child) = room.as_mut() {
                     let _ = child.kill();
@@ -450,6 +681,48 @@ mod tests {
         }));
         assert_eq!(room_id_from(&path, Path::new("/c")), None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_desk_ask_becomes_one_line_for_a_person() {
+        let state = r#"{"desk":[{"id":"room:7","from":"revw","items":[{"state":"closed","text":"old"},{"state":"open","text":"Is the  pipeline working?"}]}]}"#;
+        let asks = desk_asks(state);
+        assert_eq!(asks, vec![("room:7".to_string(), "revw asks: Is the pipeline working?".to_string())]);
+    }
+
+    #[test]
+    fn a_desktop_notice_carries_its_text_and_high_seq() {
+        let body = r#"{"notices":[{"id":"d1","seq":4,"from":"orch","body":"hello"},{"id":"d2","seq":9,"from":"orch","body":"again"}]}"#;
+        let (texts, seq) = desktop_notices(body);
+        assert_eq!(seq, 9);
+        assert_eq!(texts, vec!["orch: hello".to_string(), "orch: again".to_string()]);
+    }
+
+    #[test]
+    fn a_long_line_is_flattened_and_cut() {
+        assert_eq!(one_line("a\n\n  b", 40), "a b");
+        assert_eq!(one_line("abcdefghij", 5), "abcd…");
+    }
+
+    #[test]
+    fn the_port_comes_from_the_url() {
+        assert_eq!(url_port("http://127.0.0.1:8787/"), Some(8787));
+        assert_eq!(url_port("http://127.0.0.1/"), Some(80));
+    }
+
+    #[test]
+    fn http_get_reads_a_body_with_a_content_length() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut raw = [0u8; 512];
+            let _ = socket.read(&mut raw);
+            let body = "{\"ok\":true}";
+            let _ = write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        });
+        assert_eq!(http_get(port, "/x", "t").as_deref(), Some("{\"ok\":true}"));
     }
 
     #[test]

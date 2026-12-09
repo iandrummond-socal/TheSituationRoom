@@ -344,6 +344,50 @@ Windows (`shim.created_at` takes each).
 First run pins the build too, when a Codex CLI is installed and no pin is set: an unpinned
 machine can seat no Codex at all.
 
+### Two errors on the cockpit screen (12-9)
+
+**The transcript panel.** The Orchestrator seat showed `TRANSCRIPT UNREADABLE FOR SES_DA4198…`. Two
+defects, both fixed:
+
+- the route matched a session id by exact case, and an OpenCode session is base62
+  (`ses_…ByjyZCa5hIGo`) while the cockpit asked for it lower-cased, so the room answered "no roster
+  row" for its own chair. Session ids match without regard to case now.
+- the route then looked for a Claude transcript file, which an OpenCode seat never has. It answers
+  200 with `lines: []` and a `note` — "an OpenCode seat streams its conversation; there is no
+  transcript file to read" — and the panel prints that in the lane's empty state instead of a red
+  error.
+
+Measured: the exact URL from the screenshot now answers
+`200 {"lines": [], "note": "an OpenCode seat streams its conversation; …"}`, and a Claude chair
+still goes to its own transcript path.
+
+**The phases banner.** `phases unreadable: refused: phase import is absent; current OC must import
+the reviewed source` is the room's designed refusal, unchanged since the port: this room has no
+imported phase source, and the owner chose to leave it. The OC chair imports the reviewed manifest
+when there is one.
+
+### Notifications
+
+The shell now notifies when the room needs the owner: a **Desk ask** (the first open item, with who
+asked) and a seat's **`say to=desktop`**. A phase passing is not a notification — it is on the board
+the moment the window is looked at, and the board does not page anyone.
+
+No new dependency: a thirty-line HTTP/1.1 GET over loopback (the room's own token from
+`<room_home>/state/room.token`), `osascript -e 'display notification'` for the toast, and
+`<data>/TSaR/frame/notified.json` to remember what has been shown. The first poll of a fresh
+install records and says nothing, so opening the app never empties a backlog of toasts at you.
+
+`--check-notify` prints what a notification would say, without sending one:
+
+```text
+$ frame-rs --check-notify
+{"after":0,"asks":[["room:2357","revw asks: Is the notification pipeline working?"]],"notices":[]}
+```
+
+The room is found through the machine registry (`product_root` → row → `room_home`); a scratch or
+hand-run profile sets `ROOM_HOME` instead, which the shell reads first. Measured here: the poller
+saw that ask and recorded it in `notified.json` within one cycle.
+
 ### The Codex gate, closed
 
 The app-server thread ran `sandbox: read-only` with `approvalPolicy: on-request`, so Codex ran anything
