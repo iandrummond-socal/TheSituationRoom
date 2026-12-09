@@ -119,7 +119,7 @@ def read_repo_canon(rel, cap=GUEST_READ_CAP):
         raise CanonError(f"canon: {rel!r} is not one of {list(GUEST_EXTS)}")
     root = resolve.real(config.PROJECT_DIR / "canon")
     path = root + "/" + "/".join(parts)
-    if resolve.same_forms(path) is None or not resolve.inside(resolve.real(path), root):
+    if not _plain_under(root, path) or not resolve.inside(resolve.real(path), root):
         raise CanonError(f"canon: {rel!r} is not a plain file under canon/ (a link or reparse point sits on its path)")
     doc = read_doc(path, cap)
     return {"path": "/".join(parts), "sha256": doc["sha256"], "size": doc["size"], "text": doc["text"]}
@@ -169,6 +169,28 @@ def shown(path):
     return str(path).replace("\\", "/")
 
 
+def _plain_under(root, path):
+    """True when no component of `path` BELOW `root` is a link or a reparse point. Ancestors above the root are the
+    operating system's business: macOS reaches every temporary folder through `/var -> /private/var`, and a whole-path
+    written-vs-resolved comparison (resolve.same_forms) reads that as a link on the path and refused every canon read
+    under /tmp (measured 12-9: unconditional CanonError in anchor and canon)."""
+    root_abs, path_abs = os.path.abspath(root), os.path.abspath(path)
+    rel = os.path.relpath(path_abs, root_abs)
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        return False
+    here = root_abs
+    for part in rel.split(os.sep):
+        if part in ("", os.curdir):
+            continue
+        here = os.path.join(here, part)
+        try:
+            if os.path.islink(here) or getattr(os.lstat(here), "st_file_attributes", 0) & REPARSE:
+                return False
+        except OSError:
+            return False
+    return True
+
+
 def project_set(foundation):
     """A converted tsar index explicitly selects the sealed core set; old monoliths remain readable."""
     if not foundation:
@@ -185,7 +207,7 @@ def project_docs(foundation):
     for name in (PROJECT_INDEX, *PROJECT_CORE):
         path = os.path.abspath(os.path.join(foundation, name))
         _inside(path, foundation)
-        if resolve.same_forms(path) is None:
+        if not _plain_under(foundation, path):
             raise CanonError(f"{path}: a link or reparse point sits on its path")
         docs[name] = read_doc(path)
     return docs
@@ -378,6 +400,9 @@ def entries_of(project, sources=None, workspace=None, vendor=None, roles=None, u
     for root, name in reads:
         path = os.path.abspath(os.path.join(root, name))
         _inside(path, root)
+        if not _plain_under(root, path):
+            # Name the real reason: a link would otherwise surface as "listed twice", since it resolves to its target.
+            raise CanonError(f"{path}: a link or reparse point sits on its path")
         key = resolve.real(path)
         if key in seen:
             raise CanonError(f"{path}: listed twice")

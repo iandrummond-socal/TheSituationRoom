@@ -5,6 +5,7 @@ the review seats' confinement, `@OC` escalation, per-chair trees, and the migrat
 """
 import os
 import pathlib
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,7 +20,9 @@ from room.store import Store
 from room.tests import test_slice3 as s3
 from room.tests.test_slice3 import ARC, FakeTime
 
-SIX = '''
+SEAT_TREE = 'C:\\\\seat\\\\tree' if sys.platform == 'win32' else '/tmp/seat/tree'   # a chair's tree, in this platform's spelling
+
+SIX = f'''
 [bridge]
 enabled = true
 
@@ -35,7 +38,7 @@ roles = ["OC"]
 
 [chairs.cc1]
 vendor = "claude"
-workspace = 'C:\\\\seat\\\\tree'
+workspace = '{SEAT_TREE}'
 roles = ["ENG", "DESK"]
 
 [chairs.cc2]
@@ -128,7 +131,7 @@ class Parse(unittest.TestCase):
         self.assertEqual(cfg.roles_of("cc1"), ("ENG", "DESK"))
         self.assertEqual((cfg.holders("DESK"), cfg.holders("REV"), cfg.holders("QC")), (("cc1",), ("cxc", "cxw"), ("occ",)))
         self.assertEqual(cfg.vendor_chairs("codex"), ("x1", "cxc", "cxw"))
-        self.assertEqual(cfg.chairs["cc1"].workspace, "C:\\seat\\tree")
+        self.assertEqual(cfg.chairs["cc1"].workspace, SEAT_TREE)
         self.assertEqual((cfg.roles_of("nobody"), cfg.holders("PM")), ((), ()))
 
     def test_what_will_not_do_stops_by_name(self):
@@ -652,13 +655,13 @@ class Trees(Frozen):
         with tempfile.TemporaryDirectory() as d:
             s = Seating(pathlib.Path(d) / "s.json", chairs=("cc1", "c1"), arc=ARC)
             s.record({"chair": "cc1", "workspace": "C:\\elsewhere", "session_id": "s", "at": "t"})
-            self.assertEqual(s.workspace("cc1"), "C:\\seat\\tree")
+            self.assertEqual(s.workspace("cc1"), SEAT_TREE)
             self.assertEqual(s.workspace("c1"), str(config.CHAIRS_ROOT / "c1" / "work"))
         specs = []
         a = ClaudeAdapter("cc1", launch=lambda spec: specs.append(spec) or {"chair": "cc1"},
                           workspace_of=lambda chair: roomconfig.current().chairs[chair].workspace)
         a.spawn(SpawnRequest("cc1", "tok", "http://o", None, None, generation=2))
-        self.assertEqual(specs[-1]["workspace"], "C:\\seat\\tree")
+        self.assertEqual(specs[-1]["workspace"], SEAT_TREE)
         b = ClaudeAdapter("c1", launch=lambda spec: specs.append(spec) or {"chair": "c1"},
                           workspace_of=lambda chair: roomconfig.current().chairs[chair].workspace)
         b.spawn(SpawnRequest("c1", "tok", "http://o", None, None, generation=2))
