@@ -128,35 +128,132 @@ fn applescript_string(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// A POSIX shell word, single-quoted.
-fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
+/// One AppleScript dialog: `buttons` in order, the first the default; -> the button pressed, or None on Cancel.
+fn ask_choice(title: &str, prompt: &str, buttons: &[&str]) -> Option<String> {
+    let list = buttons
+        .iter()
+        .map(|b| format!("\"{}\"", applescript_string(b)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let script = format!(
+        "display dialog \"{}\" with title \"{}\" buttons {{{}}} default button \"{}\"",
+        applescript_string(prompt),
+        applescript_string(title),
+        list,
+        applescript_string(buttons[0])
+    );
+    let out = Command::new("osascript").args(["-e", &script]).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.split("button returned:").nth(1).map(|b| b.trim().to_string())
 }
 
-/// The first run opens in a Terminal: it asks for the person's universal docs and prints the vendor consent,
-/// and neither is a thing the shell can answer for them.
-fn run_first_run(project_root: &Path, python: &str) {
-    let command = format!(
-        "cd {} && {} -m room.firstrun",
-        shell_quote(&project_root.display().to_string()),
-        shell_quote(python)
-    );
+/// The POSIX path a person picked in a folder dialog, or None when they cancelled.
+fn ask_folder(prompt: &str) -> Option<PathBuf> {
     let script = format!(
-        "tell application \"Terminal\"\nactivate\ndo script \"{}\"\nend tell",
-        applescript_string(&command)
+        "POSIX path of (choose folder with prompt \"{}\")",
+        applescript_string(prompt)
     );
-    let _ = Command::new("osascript").args(["-e", &script]).spawn();
+    let out = Command::new("osascript").args(["-e", &script]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
+/// The `.md` files at a folder's top level, sorted: what a person's universal docs are made of.
+fn docs_in(folder: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().map(|x| x == "md").unwrap_or(false))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The command a first run runs from the shell. `universal` is a folder and the doc names found there; None means a
+/// starter is written for the person instead. Pure, so the choice-to-argv mapping is testable without a dialog.
+fn firstrun_argv(python: &str, vendors: &str, universal: Option<(&Path, &[String])>) -> Vec<String> {
+    let mut argv: Vec<String> = vec![
+        python.to_string(),
+        "-m".to_string(),
+        "room.firstrun".to_string(),
+        "--yes".to_string(),
+        "--vendors".to_string(),
+        vendors.to_string(),
+        "--bundled-room".to_string(),
+    ];
+    match universal {
+        Some((folder, docs)) if !docs.is_empty() => {
+            argv.push("--universal".to_string());
+            argv.push(folder.display().to_string());
+            argv.push("--universal-docs".to_string());
+            argv.extend(docs.iter().cloned());
+        }
+        _ => argv.push("--starter-docs".to_string()),
+    }
+    argv
+}
+
+/// The first run, asked for and reported in dialogs: vendor choice, where the rules are (or a starter), then the
+/// command's own outcome. Returns the report text, or None if the person backed out.
+fn first_run_setup(project_root: &Path, python: &str) -> Option<String> {
+    let go = ask_choice(
+        "The Rust Room",
+        "This Mac is not set up yet. First run writes your machine profile, starts the switchboard, and puts the room's canon server where the seats can reach it. Set it up now?",
+        &["Set up", "Later"],
+    )?;
+    if go != "Set up" {
+        return None;
+    }
+    let vendors = match ask_choice(
+        "Which seats?",
+        "Which coding vendor should chairs run? OpenCode Go needs no Claude or Codex account.",
+        &["Claude and Codex", "OpenCode Go only", "Cancel"],
+    ) {
+        Some(choice) if choice == "OpenCode Go only" => "opencode",
+        Some(choice) if choice == "Cancel" => return None,
+        Some(_) => "claude,codex",
+        None => return None,
+    };
+    let docs = match ask_choice(
+        "Your rules",
+        "room.init needs your universal docs — the rules file a chair is given, in your words — and authors none of them.",
+        &["Choose a folder", "Write me a starter", "Cancel"],
+    ) {
+        Some(choice) if choice == "Choose a folder" => ask_folder("Choose the folder holding your rules (.md files)"),
+        Some(choice) if choice == "Cancel" => return None,
+        Some(_) => None,
+        None => return None,
+    };
+    let argv = match docs {
+        Some(folder) => {
+            let names = docs_in(&folder);
+            firstrun_argv(python, vendors, Some((&folder, &names)))
+        }
+        None => firstrun_argv(python, vendors, None),
+    };
+    let done = Command::new(&argv[0]).args(&argv[1..]).current_dir(project_root).output().ok()?;
+    let report = if done.status.success() {
+        format!(
+            "The room is set up.\n\n{}",
+            one_line(&String::from_utf8_lossy(&done.stdout), 600)
+        )
+    } else {
+        format!(
+            "The first run stopped.\n\n{}",
+            one_line(&String::from_utf8_lossy(&done.stderr), 600)
+        )
+    };
+    let _ = ask_choice("The Rust Room", &report, &["OK"]);
+    Some(report)
 }
 
 /// Ask before doing anything: a machine that is not set up still opens the window it was asked for.
 fn offer_first_run(project_root: &Path, python: &str) {
-    let script = "display dialog \"This Mac is not set up for The Rust Room yet. First run asks for your universal docs and the vendor entries, so it runs in a Terminal. Set it up now?\" buttons {\"Later\", \"Set up\"} default button \"Set up\" with title \"The Rust Room\"";
-    let Ok(out) = Command::new("osascript").args(["-e", script]).output() else {
-        return;
-    };
-    if String::from_utf8_lossy(&out.stdout).contains("Set up") {
-        run_first_run(project_root, python);
-    }
+    let _ = first_run_setup(project_root, python);
 }
 
 #[derive(Clone, Copy, Default)]
@@ -571,7 +668,7 @@ fn main() -> Result<()> {
                     } else if event.id == reload_id {
                         let _ = webview.reload();
                     } else if event.id == setup_id {
-                        run_first_run(&setup_root, &setup_python);
+                        let _ = first_run_setup(&setup_root, &setup_python);
                     } else if event.id == quit_id {
                         quitting.store(true, Ordering::SeqCst);
                         *control_flow = ControlFlow::Exit;
@@ -639,11 +736,6 @@ mod tests {
         assert_eq!(applescript_string(r#"a"b\c"#), r#"a\"b\\c"#);
     }
 
-    #[test]
-    fn a_shell_word_survives_a_single_quote() {
-        assert_eq!(shell_quote("it's"), r#"'it'\''s'"#);
-    }
-
     fn registry_with(rooms: serde_json::Value) -> (PathBuf, PathBuf) {
         let dir = std::env::temp_dir().join(format!("frame-rs-rooms-{}-{}", std::process::id(), fastrand()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -680,6 +772,43 @@ mod tests {
             "a": {"id": "a", "project_dir": "/a"}, "b": {"id": "b", "project_dir": "/b"}
         }));
         assert_eq!(room_id_from(&path, Path::new("/c")), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_first_run_argv_follows_the_two_answers() {
+        let starter = firstrun_argv("/py", "opencode", None);
+        assert_eq!(&starter[1..3], ["-m", "room.firstrun"]);
+        assert!(starter.contains(&"--starter-docs".to_string()));
+        assert!(starter.contains(&"--bundled-room".to_string()));
+        assert_eq!(starter.windows(2).find(|w| w[0] == "--vendors").unwrap()[1], "opencode");
+        assert!(!starter.iter().any(|a| a == "--universal"));
+
+        let names = vec!["NOTES.md".to_string(), "RULES.md".to_string()];
+        let with_docs = firstrun_argv("/py", "claude,codex", Some((Path::new("/my r\u{00f}c"), &names)));
+        let at = with_docs.iter().position(|a| a == "--universal").unwrap();
+        assert_eq!(with_docs[at + 1], "/my r\u{00f}c");
+        let docs_at = with_docs.iter().position(|a| a == "--universal-docs").unwrap();
+        assert_eq!(&with_docs[docs_at + 1..], ["NOTES.md", "RULES.md"]);
+        assert!(!with_docs.contains(&"--starter-docs".to_string()));
+    }
+
+    #[test]
+    fn a_folder_with_no_md_files_gets_a_starter_instead() {
+        let names: Vec<String> = Vec::new();
+        let argv = firstrun_argv("/py", "claude,codex", Some((Path::new("/tmp/empty"), &names)));
+        assert!(argv.contains(&"--starter-docs".to_string()));
+    }
+
+    #[test]
+    fn docs_in_reads_only_markdown_sorted() {
+        let dir = std::env::temp_dir().join(format!("frame-rs-docs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("RULES.md"), "# r").unwrap();
+        std::fs::write(dir.join("NOTES.md"), "# n").unwrap();
+        std::fs::write(dir.join("ignore.txt"), "x").unwrap();
+        assert_eq!(docs_in(&dir), vec!["NOTES.md".to_string(), "RULES.md".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

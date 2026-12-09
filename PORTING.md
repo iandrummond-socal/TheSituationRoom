@@ -17,7 +17,9 @@ Verified on this machine (macOS 27.2, Python 3.15, Rust 1.100):
 - `frame-rs` builds and runs: a `wry`/`tao` webview window around the room URL,
   a menu-bar icon, a global hotkey (Ctrl+Alt+R), hide-on-close, and remembered
   window geometry. On a machine with no profile and no cockpit answering, it
-  offers the first run in a Terminal; `--check-setup` prints `set up` / `not set up`.
+  offers the first run as three dialogs (set up now?, which seats, your rules folder or a
+  starter) and runs the command itself, printing the outcome; `--check-setup` prints
+  `set up` / `not set up` and `--check-notify` what a notification would say.
   `--spawn` starts the room the registry registers for this clone (the row whose
   `project_dir` matches, else the only row, else `tsar`), not a hardcoded id.
 - A seat's full lifecycle on a pty: the shim spawns a child, writes its screen
@@ -165,6 +167,11 @@ is the first-run work below, now measured rather than assumed.
 vendor entry at all and is asked for no sign-in: that seat is handed its MCP servers directly
 (`room.opencode.mcp_servers`), canon included, so a person with no Claude or Codex account can run the
 product on OpenCode Go alone.
+
+The shell asks, in dialogs, the two things it cannot answer for a person: which vendor (Claude and
+Codex, or OpenCode Go alone) and where their universal docs are — a folder it scans for `.md` files,
+or a starter it writes for them. It then runs the command and shows the outcome. A terminal run
+still asks the same two questions on stdin.
 
 Step 0 is `room.init` and only runs on a machine that has no profile; it needs the person's own
 universal docs (`--universal`, `--universal-docs`), because init authors none. With
