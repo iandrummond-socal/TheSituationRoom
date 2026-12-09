@@ -40,7 +40,8 @@ ZONE_NAME = re.compile(r"UTC|[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)+")    # S
 REQUIRED = (*PATH_KEYS, DOCS_KEY)               # the keys a launch point needs present (require()); load() never demands them
 VENDORS_KEY = "vendors"                         # optional (public distro): the coding vendor(s) the person selected, claude, codex or both; absent means today's two-vendor behaviour
 VENDOR_CHOICES = ("claude", "codex", "opencode", "both")
-KEYS = (*REQUIRED, GH_KEY, CODEX_HOME_KEY, CODEX_PIN_KEY, PROJECTS_ROOT_KEY, ZONE_KEY, VENDORS_KEY)
+CHAIR_API_KEY_KEY = "chair_api_key"             # optional: may a chair run on the daemon's vendor API key (ANTHROPIC_*, OPENAI_*) instead of the person's sign-in? absent means no
+KEYS = (*REQUIRED, GH_KEY, CODEX_HOME_KEY, CODEX_PIN_KEY, PROJECTS_ROOT_KEY, ZONE_KEY, VENDORS_KEY, CHAIR_API_KEY_KEY)
 DOC_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.md")      # a plain file name: no folder, no separator, no space
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")    # a GitHub login; never starts with "-": it goes into gh's argv and must not read as a flag
 SHA256 = re.compile(r"[0-9A-Fa-f]{64}")
@@ -120,8 +121,16 @@ def check_vendors(value):
     return value
 
 
+def check_flag(value):
+    """A true/false switch. `"true"` is refused: a flag that reads as one thing to a machine and another to a person is
+    how a silent change slips in."""
+    if not isinstance(value, bool):
+        raise ValueError("must be true or false")
+    return value
+
+
 CHECKS = {**dict.fromkeys(PATH_KEYS, check_path), DOCS_KEY: check_docs, GH_KEY: check_login, CODEX_HOME_KEY: check_path, CODEX_PIN_KEY: check_pin,
-          PROJECTS_ROOT_KEY: check_path, ZONE_KEY: check_zone, VENDORS_KEY: check_vendors}
+          PROJECTS_ROOT_KEY: check_path, ZONE_KEY: check_zone, VENDORS_KEY: check_vendors, CHAIR_API_KEY_KEY: check_flag}
 
 
 def load(file=None):

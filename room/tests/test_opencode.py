@@ -8,6 +8,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 from room import adapter, opencode
 
@@ -144,3 +145,32 @@ class SeatTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheCanonServer(unittest.TestCase):
+    """A seat reads canon too, and an OpenCode-only machine has no Claude config to copy the entry from."""
+
+    def test_the_products_forwarder_wins_when_first_run_published_it(self):
+        from room import install
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / install.STDIO_LAUNCHER).write_text("#", encoding="utf-8")
+            with mock.patch.object(install, "read_python", return_value="/py/python3"), \
+                 mock.patch.object(install, "default_root", return_value=pathlib.Path(tmp)):
+                entry = opencode.canon_server("/py/python3")
+        self.assertEqual(entry, {"name": "tsar", "command": "/py/python3",
+                                 "args": [str(pathlib.Path(tmp) / install.STDIO_LAUNCHER)]})
+
+    def test_without_an_install_root_the_persons_own_entry_is_used(self):
+        from room import install, spawn
+
+        def none():
+            raise install.InstallError("no python.txt")
+
+        with mock.patch.object(install, "read_python", side_effect=none), \
+             mock.patch.object(spawn, "find_wallaby", return_value={"command": "/c", "args": ["/f"], "env": {"K": "V"}}):
+            entry = opencode.canon_server("/py")
+        self.assertEqual(entry, {"name": "tsar", "command": "/c", "args": ["/f"], "env": [{"name": "K", "value": "V"}]})
+
+    def test_the_room_and_canon_are_both_on_the_seat(self):
+        servers = opencode.mcp_servers({"python": "/py", "hook_env": {"ROOM_URL": "x"}})
+        self.assertEqual([s["name"] for s in servers], ["room", "tsar"])

@@ -280,7 +280,7 @@ def with_thread_settings(result, params, resumed=False):
     # Saved thread settings are independent of the current process's config/read.
     reviewer = "auto_review" if resumed else effective()[2]
     result.update(approvalsReviewer=params.get("approvalsReviewer", reviewer),
-                  approvalPolicy=params.get("approvalPolicy", "on-request"),
+                  approvalPolicy=params.get("approvalPolicy", "untrusted"),
                   sandbox={"type": {"read-only": "readOnly", "workspace-write": "workspaceWrite"}.get(
                       params.get("sandbox", "read-only"), "dangerFullAccess")})
     result.update(json.loads(os.environ.get("FAKE_THREAD_SETTINGS", "{}")))

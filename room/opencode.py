@@ -40,12 +40,33 @@ class SeatError(Exception):
     pass
 
 
+def canon_server(python):
+    """The canon MCP entry for an ACP seat. The product's own forwarder when first run published it — vendor-independent,
+    which is what an OpenCode-only machine needs (it has no Claude config to copy `tsar` from) — else the user-level entry
+    a Claude install wrote, and then the seat refuses by name if that is missing too."""
+    from . import install, spawn
+    try:
+        recorded = install.read_python()
+        forwarder = install.default_root() / install.STDIO_LAUNCHER
+        if forwarder.is_file():
+            return {"name": "tsar", "command": recorded, "args": [str(forwarder)]}
+    except install.InstallError:
+        pass                                    # no install root yet: fall through to the person's own entry
+    entry = spawn.find_wallaby()
+    out = {"name": "tsar", "command": entry["command"], "args": [str(a) for a in entry.get("args") or []]}
+    if entry.get("env"):
+        out["env"] = [{"name": k, "value": str(v)} for k, v in sorted(entry["env"].items())]
+    return out
+
+
 def mcp_servers(spec):
-    """The room's MCP server as ACP stdio entries: the same chair_mcp.py shim, handed the launch's ROOM_* values."""
+    """The room's MCP server as ACP stdio entries: the same chair_mcp.py shim, handed the launch's ROOM_* values, and the
+    canon server every chair reads its rules from."""
     python = spec.get("python") or sys.executable
     env = spec.get("hook_env") or {}
     return [{"name": "room", "command": python, "args": [str(config.REPO / "room" / "chair_mcp.py")],
-             "env": [{"name": k, "value": v} for k, v in sorted(env.items())]}]
+             "env": [{"name": k, "value": v} for k, v in sorted(env.items())]},
+            canon_server(python)]
 
 
 def permission_config():

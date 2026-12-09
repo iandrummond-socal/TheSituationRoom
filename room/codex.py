@@ -46,7 +46,7 @@ import time
 import tomllib
 import urllib.parse
 
-from . import config, roles as role_table, rollout, rules, shim, stream_view
+from . import chair_env, config, roles as role_table, rollout, rules, shim, stream_view
 from .adapter import BEST_EFFORT, SUPPORTED, AdapterError, Unsupported
 from .transcript import TranscriptTailer
 
@@ -63,12 +63,10 @@ def manifest_from_pin(pin):
         # The chair runs the owner's setup (oc room:4918, owner room:4929): their config.toml, the AGENTS.md chain and their skills
         # all load, as they would for him. Codex's OWN base instructions stay too; the room's common text is APPENDED to
         # them as the thread's developer instructions, never put in their place (model_instructions_file replaces them).
-        # ⚠ MEASURED 12-9: the room's gate is in front of every ESCALATION, not of every command. With the thread's
-        # sandbox "read-only" and approvalPolicy "on-request", Codex runs a command that fits the sandbox without asking
-        # anyone: a chair read <data>/TSaR/switchboard_secret/flags.json and the room was never called (approval_calls
-        # held no row for it). Reads inside the sandbox — the filesystem is readable — are the gap; writes and anything
-        # that leaves the sandbox do reach the ladder. Closing it means approvalPolicy "untrusted" (every command asked)
-        # or a sandbox that denies reads outside the workspace; neither is a decision this launch makes on its own.
+        # MEASURED 12-9 and settled by the owner: the thread runs approvalPolicy "untrusted", so Codex asks before a
+        # command it does not trust and the room's ladder answers. With "on-request" a chair read
+        # <data>/TSaR/switchboard_secret/flags.json and the room was never called (approval_calls held no row): an
+        # in-sandbox read fit "read-only" and ran. The cost is one ask per command; the gate is the point.
         "instructions": os.path.join(os.path.dirname(os.path.abspath(__file__)), "chair_instructions.md"),
     }
 
@@ -149,7 +147,7 @@ BREACHES = ("item/tool/call", "item/permissions/requestApproval", "execCommandAp
 WAITS = {"waitingOnApproval": "waiting-approval", "waitingOnUserInput": "waiting-input"}
 ASK_THE_ROOM = ("ROOM: no tool here waits on a person. Ask @OC with mcp__room__ask, or say it with "
                 "mcp__room__say, and carry on with what you can do meanwhile.")
-THREAD = {"approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "read-only"}
+THREAD = {"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandbox": "read-only"}
 RPC_TIMEOUT_S = 30
 # initialize alone: on a starved box (1.1 GiB free, 84% CPU, 10-3 19:50Z) the pinned 0.157 answered at 145 s, so 30 s failed both
 # attempts and no Codex chair could start (eng_cc4 room:197015).
@@ -703,7 +701,7 @@ class CodexChair:
         self.screen = None                                  # set by the adapter: this occupant's read-only Screen (stream_view.View)
         self.manifest, self.popen, self.validate = manifest, popen, validate
         self.present, self.guests = None, []                # the user's server names and guest connectors (oc#299), read at each start
-        self.base_env = dict(os.environ if env is None else env)
+        self.base_env = chair_env.child_env() if env is None else dict(env)   # no vendor API key unless the machine says so
         self.rpc, self.thread_id, self.turn_id, self.rollout = None, None, None, None
         self.state, self.failure, self.usage = "gone", None, None
         self._changes = {}                                  # fileChange item id -> complete current snapshot
@@ -839,7 +837,7 @@ class CodexChair:
 
     def _thread_settings_check(self, result):
         """A resumed thread can retain settings that differ from config/read; check its own required echo."""
-        for field, expected in (("approvalsReviewer", "user"), ("approvalPolicy", "on-request")):
+        for field, expected in (("approvalsReviewer", "user"), ("approvalPolicy", "untrusted")):
             got = result.get(field)
             if got != expected:
                 raise CodexError(f"thread {field} must be {expected!r}, got {got!r}")

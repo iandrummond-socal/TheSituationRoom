@@ -34,7 +34,7 @@ import uuid
 from urllib.parse import urlsplit
 
 if __package__:
-    from . import cli_path, config, preview_setup
+    from . import chair_env, cli_path, config, preview_setup
 else:            # run as a script (the chair's statusline command), where the repo root is not on sys.path
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     from room import cli_path, config, preview_setup
@@ -558,7 +558,8 @@ def spawn_chair(spec, *, launch=None, claude=None, python=None, wallaby=None, ch
     if headless and spec.get("window"):
         echo["window_ignored"] = spec["window"]
     if launch is None:
-        launch = (lambda a: _launch_headless(a, err_path)) if headless else _launch
+        # A chair's vendor process never inherits the daemon's API keys unless the machine config permits it (room.chair_env).
+        launch = (lambda a: _launch_headless(a, err_path, env=chair_env.child_env())) if headless else _launch
     try:
         launch(argv)
     except OSError as e:

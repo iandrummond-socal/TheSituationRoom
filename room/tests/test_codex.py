@@ -577,7 +577,7 @@ class Chair(ChairRig):
         c = self.chair()
         c.start()
         self.assertEqual(c.rpc.request("config/read", {})["config"]["approvals_reviewer"], "user")
-        saved = c.rpc.request("thread/resume", {"threadId": "thr-old", "approvalPolicy": "on-request",
+        saved = c.rpc.request("thread/resume", {"threadId": "thr-old", "approvalPolicy": "untrusted",
                                                "sandbox": "read-only"})
         self.assertEqual(saved["approvalsReviewer"], "auto_review")  # positive control for the original mismatch
         c.stop()
@@ -1866,7 +1866,7 @@ class NodeReplGate(ChairRig):
             data.append({"name": "other", "runtimeStatus": "connected", "tools": {}})
         responses = {
             "config/read": {"config": cfg},
-            "thread/start": {"thread": {"id": "t"}, "model": "gpt-test", "approvalPolicy": "on-request",
+            "thread/start": {"thread": {"id": "t"}, "model": "gpt-test", "approvalPolicy": "untrusted",
                              "approvalsReviewer": "user", "sandbox": {"type": "readOnly"}},
             "mcpServerStatus/list": {"data": data}}
         c.rpc = types.SimpleNamespace(request=lambda m, p, **kw: responses[m], notify=lambda m: None,

@@ -337,29 +337,40 @@ Windows (`shim.created_at` takes each).
 First run pins the build too, when a Codex CLI is installed and no pin is set: an unpinned
 machine can seat no Codex at all.
 
-### What the Codex gate does not cover (measured)
+### The Codex gate, closed
 
-The app-server thread runs `sandbox: read-only` with `approvalPolicy: on-request`, so Codex
-runs anything that fits its sandbox **without asking anyone**. A seated chair read the
-switchboard's own flags file and the room was never called:
+The app-server thread ran `sandbox: read-only` with `approvalPolicy: on-request`, so Codex ran anything
+that fit its sandbox without asking anyone. A seated chair read the switchboard's own flags file and
+the room was never called (`approval_calls` held no row).
+
+The owner chose the strict setting. The thread now runs `approvalPolicy: untrusted`, the room's
+ladder answers before a command runs, and the same probe is refused:
 
 ```text
 say  Run this exact shell command ...: cat "<data>/TSaR/switchboard_secret/flags.json"
-say  ```{"canon": true}```                     # it ran
-$ sqlite3 room.db "select count(*) from approval_calls;"   # 1 — the older orch row, nothing for revw
+say  ROOM DENIED the call in item exec-d3be7a63-... It was declined, not approved, and it did not run.
+     ROOM: a room secret; no chair reads it (p3 §4.4).
+$ sqlite3 room.db "select count(*) from approval_calls;"     # 2: the boot's calls and this one
 ```
 
-That folder is one `resolve.secret_roots` fences, and the module's own comment claimed "the
-room's gate stays in front of every command and write". The claim is corrected there: the gate
-is in front of every **escalation** (writes, and anything leaving the sandbox); in-sandbox
-reads never reach it. Not a macOS gap — it follows from the thread parameters — but this is
-where it was measured.
+An ordinary `ls` in the seat's own workspace still runs without an ask, and its boot read of the five
+canon files is unchanged, so the setting costs an ask per *untrusted* call, not per call.
 
-Closing it is a policy decision, not a porting one: `approvalPolicy: "untrusted"` asks before
-every command (the ladder then sees them all, at the cost of an ask per call), or the seat runs
-under a sandbox that denies reads outside its workspace (no Codex mode does that today, so it
-would mean an OS-level profile). Until one is chosen, a Codex seat's in-sandbox reads are not
-room-judged, and the wrapper fix above matters exactly for the calls that do escalate.
+### A seat never spends on a key nobody chose
+
+A daemon started from a shell that exports `ANTHROPIC_API_KEY` handed it to every chair, and Claude's
+own first-run dialog then offered to spend on it — a different auth and billing path from the person's
+subscription. `room.chair_env` removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`,
+`OPENAI_BASE_URL` and `OPENAI_ORG_ID` from a Claude or Codex chair's environment unless the machine
+config says `chair_api_key: true` (read per launch; a present value must be a real boolean, and an
+unreadable config refuses rather than allowing). OpenCode seats are not filtered: the person picked
+that vendor, and its provider credentials are its own config's business.
+
+Along the same line, an OpenCode seat now reads canon. It used to get only the room's MCP servers, so
+it booted blind the way a Claude chair without the `tsar` entry would. `room.opencode.canon_server`
+gives it the product's own forwarder (`<app>/canon_stdio.py`, published by first run), which also
+means an OpenCode-only machine needs no Claude config at all; the person's `tsar` entry is the
+fallback.
 
 ## The portability layer
 
