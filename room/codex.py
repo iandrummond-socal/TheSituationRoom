@@ -158,7 +158,10 @@ RESUME_TIMEOUT_S = 300          # resume replays the thread's rollout; a long on
 # A shell wrapper Codex puts around the command it runs: `"...\pwsh.exe" -Command "<inner>"`. The inner
 # command is what the room judges, unwrapped here rather than taken from Codex's own parse of it.
 WRAPPERS = {"pwsh": ("PowerShell", ("-command", "-c")), "powershell": ("PowerShell", ("-command", "-c")),
-            "bash": ("Bash", ("-c", "-lc")), "sh": ("Bash", ("-c", "-lc")), "cmd": ("Bash", ("/c",))}
+            "bash": ("Bash", ("-c", "-lc")), "sh": ("Bash", ("-c", "-lc")), "cmd": ("Bash", ("/c",)),
+            # POSIX shells Codex wraps with on macOS and Linux (`/bin/zsh -lc '<inner>'`): without these the room
+            # judges the wrapper, and a rule about `rm -rf` would never see the command inside it.
+            "zsh": ("Bash", ("-c", "-lc")), "dash": ("Bash", ("-c", "-lc")), "ksh": ("Bash", ("-c", "-lc"))}
 
 
 class CodexError(RuntimeError):
@@ -381,7 +384,8 @@ def unwrap(command):
         return "Bash", command
     if len(words) < 2:
         return "Bash", command
-    base = re.sub(r"\.exe$", "", os.path.basename(words[0].strip('"')), flags=re.I).lower()
+    base = re.sub(r"\.exe$", "", re.split(r"[\\/]", words[0].strip('"'))[-1], flags=re.I).lower()   # both separators: a Windows
+    # path on POSIX and a POSIX path on Windows must name the same wrapper
     tool, flags = WRAPPERS.get(base, (None, ()))
     if not tool:
         return "Bash", command
@@ -1582,8 +1586,10 @@ class Ledger:
         return Track(self, chair, generation)
 
     def record(self, proc, chair, generation):
-        """-> the row's key. Raises when the identity cannot be read or written: the caller stops that process."""
-        created = shim.created_at(int(proc._handle))
+        """-> the row's key. Raises when the identity cannot be read or written: the caller stops that process.
+        Windows identifies a process by its handle and POSIX by its pid (room/shim.created_at says which it takes)."""
+        identity = int(proc._handle) if sys.platform == "win32" else proc.pid
+        created = shim.created_at(identity)
         if not created:
             raise OSError(f"no creation time for pid {proc.pid}")
         key = f"{proc.pid}.{created}"

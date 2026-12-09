@@ -2417,6 +2417,8 @@ class SecretReadAudit(ChairRig):
                     self.assertEqual(self.audit(self.wrapper(command), cwd=home)[2], [])
 
     def test_msys_and_mocked_alias_reach_actual_root(self):
+        if sys.platform != "win32":
+            self.skipTest("an MSYS alias (/c/x) and a C:/ root are Windows shapes; a POSIX checkout has neither")
         from room import resolve
         roots = resolve.Roots(str(self.dir), state="C:/fixture-room/state", chairs="C:/fixture-room/chairs",
                               projects=str(self.dir), homes=[])
@@ -3095,7 +3097,8 @@ class OrphanLedger(ChairRig):
         """cxc2 room:47440: a failed creation-time read keeps the row and the process, so that chair is skipped."""
         p = self.sleeper()
         codex.Ledger(self.path, "old").record(p, "x1", 8)
-        with mock.patch.object(codex.shim, "created_at", return_value=None):
+        seam = "created_at" if sys.platform == "win32" else "_created_at"   # the name each platform's end_by_identity reads
+        with mock.patch.object(codex.shim, seam, return_value=None):
             (row,) = codex.Ledger(self.path, "new").sweep()
         self.assertTrue(row["result"].startswith("NOT"), row["result"])
         self.assertIsNone(p.poll())                                    # untouched

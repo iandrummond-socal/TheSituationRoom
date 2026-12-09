@@ -102,6 +102,32 @@ def seed_profile(universal, docs, product_root, dry_run=False, init_run=None, bu
     return "seeded"
 
 
+def pin_codex_build(dry_run=False, found=None, pin_run=None):
+    """Pin the Codex build when the CLI is installed. No Codex seat can boot without one ("no Codex build is pinned"),
+    and room.pin_codex is the owner of the pin. -> "no codex on PATH" | "already pinned" | "pinned <version>"."""
+    import shutil
+    from . import machine_config, pin_codex
+    pin_run = pin_run or pin_codex.run
+    if found is None:
+        found = shutil.which("codex")
+    if not found:
+        return "no codex on PATH"
+    if not machine_config.path().is_file():
+        return "no profile yet"
+    try:
+        if (machine_config.load() or {}).get(machine_config.CODEX_PIN_KEY):
+            return "already pinned"
+    except machine_config.MachineConfigError as exc:
+        raise FirstRunError(f"the machine config cannot be read to check the Codex pin: {exc}") from None
+    if dry_run:
+        return "pinned"
+    try:
+        out = pin_run()
+    except (pin_codex.PinCodexError, machine_config.MachineConfigError) as exc:
+        raise FirstRunError(f"the Codex build was not pinned: {exc}") from None
+    return f"pinned {out.get('version')}"
+
+
 def enable_canon(path, dry_run=False):
     """Set `canon: true` in the switchboard's flags file, keeping every other key. -> "written" | "unchanged".
     An unreadable or invalid file refuses by name: a flag is the owner's file, never repaired silently."""
@@ -269,7 +295,7 @@ def wait_for_port(port=PORT, timeout=PROVE_TIMEOUT_S):
 
 def run(repo, app_root=None, secret_flags=None, vendors=VENDOR_DEFAULT, dry_run=False, replace_forwarder=False,
         replace_python=False, universal=None, docs=None, vendor_run=None, starter=None, prover=None, profile_run=None,
-        bundled=False, login_agent=None):
+        bundled=False, login_agent=None, pin_run=None):
     """-> the report. Raises FirstRunError before any vendor write when a step it depends on failed."""
     repo = pathlib.Path(repo)
     out = {"app_root": str(app_root) if app_root else None, "dry_run": dry_run}
@@ -290,6 +316,7 @@ def run(repo, app_root=None, secret_flags=None, vendors=VENDOR_DEFAULT, dry_run=
         raise FirstRunError(f"{app_root / install.STDIO_LAUNCHER} already holds a different forwarder (an install's own?); "
                             "pass --replace-forwarder to publish this clone's")
     out["canon_flag"] = enable_canon(secret_flags, dry_run)
+    out["codex_pin"] = pin_codex_build(dry_run, pin_run=pin_run)     # a Codex seat cannot boot unpinned
     if dry_run:
         out["switchboard"] = "not started (dry run)"
         out["canon"] = "not asked (dry run)"

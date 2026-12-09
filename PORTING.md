@@ -28,6 +28,9 @@ Verified on this machine (macOS 27.2, Python 3.15, Rust 1.100):
 - A seated Claude chair (`vali`): generation 4 booted and read 5 canon files
   through its PreToolUse hook, a Write allowed with the file on disk, and a
   secrets write escalated rather than made.
+- A real Codex seat (`revw`): generation 3 up on `/opt/homebrew/bin/codex` 0.172.0,
+  boot read of 5 canon files, a shell command through its approval path, a turn
+  completed, and headroom read from its own rollout (23,220 of 475,000).
 - An OpenCode Go seat end to end through the running room: spawned on
   `opencode-go/deepseek-v4.1-flash` over `opencode acp`, its boot reads judged
   and allowed by the room's rules, a Write judged, allowed and on disk, a denied
@@ -287,6 +290,38 @@ First run also exposed two spellings that disagreed:
   `/opt/homebrew/...` was refused as "not an absolute path". It takes this platform's
   absolute spelling now.
 
+### A Codex seat
+
+The Codex chairs (a different vendor seam: the app-server, not a pane) had never run here,
+because a Codex seat boots only a *pinned* build. `python -m room.pin_codex` refused to find
+one — it looked for `codex.exe` under `npm root -g\@openai`, the Windows shape. It takes the
+build on PATH first now, which on macOS is the npm link.
+
+```text
+$ python3 -m room.pin_codex
+{"action": "set", "version": "0.172.0", "codex_pin": {"exe": "/opt/homebrew/bin/codex", ...}}
+
+system revw generation 3 is up on /opt/homebrew/bin/codex
+system revw generation 3 booted tsar: 5 files read (manifest 9aea5a7f36ef0000); its mail is released
+say    Boot acknowledgment accepted by the room. Canon and reviewer posture read; inbox and directive boards are empty.
+say    /bin/zsh -lc 'cat .../room/postures/reviewer.md'
+system revw turn completed (completed)
+```
+
+and its headroom comes from the seat's own rollout, not a Claude transcript:
+
+```json
+{"used": 23220, "window": 475000, "pct": 4.9, "source": "rollout"}
+```
+
+The one defect that stopped it was Windows-shaped identity: the app-server ledger read
+`proc._handle`, which POSIX `Popen` does not have, so a healthy app-server was stopped as
+"its identity could not be recorded". It records `proc.pid` on POSIX and the handle on
+Windows (`shim.created_at` takes each).
+
+First run pins the build too, when a Codex CLI is installed and no pin is set: an unpinned
+machine can seat no Codex at all.
+
 ## The portability layer
 
 | File | Change |
@@ -341,11 +376,11 @@ Ordered by what a person would hit first:
    verified by a fresh clone booting and serving. The shell offers it (startup dialog and a
    tray item) when no profile exists and no cockpit answers. Still missing: an in-app
    first-run form, so the Terminal is not the only surface.
-2. **Vendor seats end to end.** A Claude chair seats and its boot reads are judged
-   by the room; a Write lands under the room's rules. Still unmeasured: a
-   room-side *deny* reaching a Claude tool call (the chair declined on its own
-   before calling), and the Codex launch path end to end; some of its scripts are
-   PowerShell.
+2. **Vendor seats end to end.** Claude and Codex both seat on macOS and their boot
+   reads are judged by the room; a Claude Write lands under the room's rules and a
+   Codex turn completes. Still unmeasured: a room-side *deny* reaching a Claude or
+   Codex call (each vendor's model declined on its own before calling), and the
+   Codex pane path (`codex_spawn.py`), which no seat uses.
 3. **Notifications.** The Windows toast path (`frame/toasts.py`) needs a macOS
    replacement (UserNotifications via the Rust shell, or `osascript`).
 4. **Push broker.** `pushbroker/ipc.py` uses pywin32 named pipes and Windows

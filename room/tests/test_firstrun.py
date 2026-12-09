@@ -100,6 +100,35 @@ class TheProfile(Base):
         self.assertEqual(seen["product"], str(self.root / "repo"))
 
 
+class TheCodexPin(Base):
+    PIN = {"exe": "/bin/codex", "exe_sha256": "A" * 64, "schema_sha256": "B" * 64}
+
+    def test_a_machine_with_no_codex_says_so_and_writes_nothing(self):
+        self.assertEqual(firstrun.pin_codex_build(found=""), "no codex on PATH")
+
+    def test_an_existing_pin_is_left_alone(self):
+        from room import machine_config
+        path = machine_config.path()
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"codex_pin": self.PIN, "universal_root": "/u", "product_root": "/p",
+                                    "universal_docs": ["RULES.md"]}))
+        self.assertEqual(firstrun.pin_codex_build(found="/bin/codex"), "already pinned")
+
+    def test_an_unpinned_machine_pins_the_build(self):
+        from room import machine_config
+        path = machine_config.path()
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"universal_root": "/u", "product_root": "/p", "universal_docs": ["RULES.md"]}))
+        seen = []
+
+        def pin(**k):
+            seen.append(k)
+            return {"action": "set", "version": "9.9.9"}
+
+        self.assertEqual(firstrun.pin_codex_build(found="/bin/codex", pin_run=pin), "pinned 9.9.9")
+        self.assertEqual(seen, [{}])
+
+
 class TheForwarder(Base):
     def test_it_names_the_clone_and_runs_its_canon_stdio(self):
         text = firstrun.forwarder_text(pathlib.Path("/tmp/a clone"))

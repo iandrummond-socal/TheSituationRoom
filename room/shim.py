@@ -1291,6 +1291,8 @@ if sys.platform != "win32":
         if not _alive(pid):
             return "gone"
         got = _created_at(pid)
+        if created is not None and got is None:
+            return f"NOT stopped: no creation time for pid {pid}, so its identity is unproven (recorded {created})"
         if got is not None and abs(got - created) > slack:
             return "reused"
 

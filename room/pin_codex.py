@@ -46,7 +46,11 @@ def _sha256(path):
 
 
 def find_exe(run=subprocess.run):
-    """The one codex.exe under `npm root -g`\\@openai, or PinCodexError (none, several, or no npm)."""
+    """The person's Codex build: the one on PATH (a macOS or Linux install links `codex` there), else the one
+    codex.exe under `npm root -g`\\@openai (the Windows shape). -> absolute path, or PinCodexError (none, several, no npm)."""
+    on_path = shutil.which("codex")
+    if on_path and os.path.isfile(on_path):
+        return os.path.abspath(on_path)
     npm = shutil.which("npm")
     if not npm:
         raise PinCodexError("npm was not found, so the Codex install cannot be located: pass --exe <path to codex.exe>")
