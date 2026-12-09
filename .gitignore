@@ -21,3 +21,4 @@ launcher/tsar.ico
 
 # The Rust shell's build output
 frame-rs/target/
+frame-rs/dist/

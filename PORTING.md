@@ -417,7 +417,19 @@ ROOM_MACHINE_CONFIG=/tmp/tsarport/config.json \
 python3 -m room --room tsar
 ```
 
-The shell:
+The shell, as an app (what a person double-clicks):
+
+```sh
+frame-rs/bundle.sh                 # -> frame-rs/dist/The Rust Room.app
+open "frame-rs/dist/The Rust Room.app"
+```
+
+The bundle carries a generated icon (`make-icon.py`, stdlib only), an `Info.plist`, a launcher that
+passes `--spawn`, and an ad-hoc signature so this machine runs what it built. Finder starts an app in
+`/`, so the shell takes its project root from the machine profile's `product_root` when no
+`--project-root` is given, and `--spawn` does not start a room when the cockpit already answers.
+
+From a terminal, unchanged:
 
 ```sh
 cd frame-rs && cargo run -- --spawn --project-root ..

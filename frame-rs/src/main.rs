@@ -53,11 +53,21 @@ struct Args {
     check_setup: bool,
 }
 
+/// The clone the machine profile names (`config.json`'s product_root), for a launch that has no useful working
+/// directory — Finder starts a bundled app in "/".
+fn configured_project_root() -> Option<PathBuf> {
+    let text = std::fs::read(tsar_dir().join("machine").join("config.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    value.get("product_root")?.as_str().map(PathBuf::from)
+}
+
 fn parse_args() -> Args {
     let mut args = Args {
         url: DEFAULT_URL.to_string(),
         spawn: false,
-        project_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        project_root: configured_project_root()
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from(".")),
         python: "python3".to_string(),
         check_setup: false,
     };
@@ -256,7 +266,7 @@ fn main() -> Result<()> {
     if !is_set_up() && !url_answers(&args.url) {
         offer_first_run(&args.project_root, &args.python);      // a cockpit already answering is not blocked by it
     }
-    let mut room: Option<Child> = if args.spawn && is_set_up() {
+    let mut room: Option<Child> = if args.spawn && is_set_up() && !url_answers(&args.url) {
         Some(spawn_room(&args)?)
     } else {
         None
