@@ -61,9 +61,14 @@ def manifest_from_pin(pin):
         "schema_file": "codex_app_server_protocol.v2.schemas.json",
         "schema_sha256": pin.get("schema_sha256"),
         # The chair runs the owner's setup (oc room:4918, owner room:4929): their config.toml, the AGENTS.md chain and their skills
-        # all load, as they would for him; the room's gate stays in front of every command and write. Codex's own base
-        # instructions stay too. The room's common text is APPENDED to them as the thread's developer instructions,
-        # never put in their place (model_instructions_file replaces them).
+        # all load, as they would for him. Codex's OWN base instructions stay too; the room's common text is APPENDED to
+        # them as the thread's developer instructions, never put in their place (model_instructions_file replaces them).
+        # ⚠ MEASURED 12-9: the room's gate is in front of every ESCALATION, not of every command. With the thread's
+        # sandbox "read-only" and approvalPolicy "on-request", Codex runs a command that fits the sandbox without asking
+        # anyone: a chair read <data>/TSaR/switchboard_secret/flags.json and the room was never called (approval_calls
+        # held no row for it). Reads inside the sandbox — the filesystem is readable — are the gap; writes and anything
+        # that leaves the sandbox do reach the ladder. Closing it means approvalPolicy "untrusted" (every command asked)
+        # or a sandbox that denies reads outside the workspace; neither is a decision this launch makes on its own.
         "instructions": os.path.join(os.path.dirname(os.path.abspath(__file__)), "chair_instructions.md"),
     }
 
