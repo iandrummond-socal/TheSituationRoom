@@ -237,3 +237,20 @@ class TheProductDirs(unittest.TestCase):
         want = os.path.realpath(os.path.join(userdirs.local_appdata(), "TSaR", "switchboard_secret"))
         self.assertEqual(str(resolve.switchboard_secret_dir()), want)
         self.assertNotIn(os.path.join("AppData", "Local"), str(resolve.switchboard_secret_dir()))
+
+
+class ThePrompt(unittest.TestCase):
+    def test_it_asks_for_a_folder_and_the_doc_names(self):
+        import io
+        out = io.StringIO()
+        folder, names = firstrun.prompt_for_docs(io.StringIO("/tmp/rules\nRULES.md NOTES.md\n"), out)
+        self.assertEqual(folder, "/tmp/rules")
+        self.assertEqual(names, ["RULES.md", "NOTES.md"])
+        self.assertIn("universal docs", out.getvalue())
+
+    def test_an_empty_answer_refuses_by_name(self):
+        import io
+        with self.assertRaisesRegex(firstrun.FirstRunError, "--universal"):
+            firstrun.prompt_for_docs(io.StringIO("\n"), io.StringIO())
+        with self.assertRaisesRegex(firstrun.FirstRunError, "--universal"):
+            firstrun.prompt_for_docs(io.StringIO("/tmp/rules\n\n"), io.StringIO())

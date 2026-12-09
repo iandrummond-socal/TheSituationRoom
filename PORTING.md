@@ -162,7 +162,8 @@ is the first-run work below, now measured rather than assumed.
 Step 0 is `room.init` and only runs on a machine that has no profile; it needs the person's own
 universal docs (`--universal`, `--universal-docs`), because init authors none. With
 `--bundled-room` it also writes the product's own room trigger, so the switchboard registers one
-room on this clone (paused, as the product intends).
+room on this clone (paused, as the product intends). In a terminal with no docs given, it asks
+for the folder and the names — which is what the shell's "Set up" opens a Terminal for.
 
 It refuses rather than guesses: a `python.txt` naming another interpreter, a forwarder that is
 not the clone's, a flags file it cannot trust, a half-seeded machine, or a canon route that does
@@ -189,6 +190,20 @@ $ python3 -m room.firstrun --yes
 $ python3 -m room.firstrun --yes           # the second run changes nothing
 {"canon": "tsar", "canon_flag": "unchanged", "forwarder": "unchanged", "python": "unchanged",
  "switchboard": "started", "vendors": {"claude": "unchanged", "codex": "unchanged"}}
+```
+
+Asked at a real terminal, on a machine with nothing, it walks the person through the one thing
+it cannot know:
+
+```text
+This machine has no profile yet. room.init needs your own universal docs (the rules file a chair is
+given, in your words) and authors none of them.
+
+Folder holding them: /tmp/promptprobe/universal
+File names in it, space separated (for example RULES.md): RULES.md
+{"profile": "seeded", "python": "written", "forwarder": "written", "canon": "tsar",
+ "codex_pin": "pinned 0.172.0", "switchboard": "started",
+ "vendors": {"claude": "written", "codex": "written"}}
 ```
 
 `claude mcp get tsar` then shows `Type: stdio`, `Command: <python>`, and the forwarder; the

@@ -128,6 +128,25 @@ def pin_codex_build(dry_run=False, found=None, pin_run=None):
     return f"pinned {out.get('version')}"
 
 
+def prompt_for_docs(stdin=None, stdout=None):
+    """Ask a person at a terminal for their universal docs, on a machine with no profile. -> (folder, [names]) or raise.
+    room.init authors none of that content; this only asks where theirs is. EOF or an empty answer refuses by name."""
+    stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
+    stdout.write("\nThis machine has no profile yet. room.init needs your own universal docs (the rules file a chair is\n"
+                 "given, in your words) and authors none of them.\n\n")
+    stdout.write("Folder holding them: ")
+    stdout.flush()
+    folder = (stdin.readline() or "").strip()
+    if not folder:
+        raise FirstRunError("no folder was given; run again with --universal <folder> --universal-docs <name.md>")
+    stdout.write("File names in it, space separated (for example RULES.md): ")
+    stdout.flush()
+    names = (stdin.readline() or "").split()
+    if not names:
+        raise FirstRunError("no doc names were given; run again with --universal <folder> --universal-docs <name.md>")
+    return folder, names
+
+
 def enable_canon(path, dry_run=False):
     """Set `canon: true` in the switchboard's flags file, keeping every other key. -> "written" | "unchanged".
     An unreadable or invalid file refuses by name: a flag is the owner's file, never repaired silently."""
@@ -354,6 +373,8 @@ def main(argv=None):
         return 2
     repo = pathlib.Path(args.repo) if args.repo else pathlib.Path(__file__).resolve().parent.parent
     try:
+        if not args.dry_run and not args.universal and not args.universal_docs and sys.stdin.isatty() and sys.stdout.isatty():
+            args.universal, args.universal_docs = prompt_for_docs()      # the shell opens a Terminal for exactly this
         if not args.dry_run:
             vendor_mcp.signed_in(args.yes, sys.stdin, sys.stdout)      # the same yes as vendor_mcp's own step
         report = run(repo, args.app_root, args.secret_flags, vendors, args.dry_run, args.replace_forwarder,
