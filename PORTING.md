@@ -19,7 +19,14 @@ Verified on this machine (macOS 27.2, Python 3.15, Rust 1.100):
   window geometry.
 - A seat's full lifecycle on a pty: the shim spawns a child, writes its screen
   to `feed.N.vt`, takes injected keys over a Unix socket, and stops verified.
-  Tested with a shell child; not yet with a real vendor CLI.
+  Carried the real `claude` binary: boot, trust dialog answered by keys,
+  statusline, a submitted turn.
+- First run (`python -m room.firstrun`): the interpreter file, a canon forwarder,
+  the switchboard's canon flag, the switchboard itself, and the `tsar` entry in
+  both vendor configs — proved by the switchboard answering `initialize` as `tsar`.
+- A seated Claude chair (`vali`): generation 4 booted and read 5 canon files
+  through its PreToolUse hook, a Write allowed with the file on disk, and a
+  secrets write escalated rather than made.
 - An OpenCode Go seat end to end through the running room: spawned on
   `opencode-go/deepseek-v4.1-flash` over `opencode acp`, its boot reads judged
   and allowed by the room's rules, a Write judged, allowed and on disk, a denied
@@ -135,6 +142,80 @@ And the gap it measures: macOS still has no installer, so nothing writes the `ts
 it wants. **A Claude or Codex seat cannot be seated on a fresh Mac until that exists** — it
 is the first-run work below, now measured rather than assumed.
 
+## First run (`room/firstrun.py`)
+
+`python -m room.firstrun` is the macOS first run. Five steps, each idempotent, each printed:
+
+| Step | What it writes | Where |
+|---|---|---|
+| interpreter | `python.txt` | `<data>/TSaR/app/python.txt` |
+| forwarder | `canon_stdio.py`, importing this clone by absolute path | `<data>/TSaR/app/canon_stdio.py` |
+| canon flag | `{"canon": true}`, merged into the owner's flags | `<data>/TSaR/switchboard_secret/flags.json` |
+| switchboard | started detached, log beside the app root | `127.0.0.1:8780` |
+| vendor entries | `tsar` for Claude (through its CLI) and Codex (append-only) | the person's own configs |
+
+It refuses rather than guesses: a `python.txt` naming another interpreter, a forwarder that is
+not the clone's, a flags file it cannot trust, or a canon route that does not answer all stop
+it before any vendor write. The canon proof happens **before** the entries, so a broken
+switchboard never leaves a vendor pointing at nothing.
+
+Receipts, on this machine:
+
+```text
+$ python3 -m room.firstrun --dry-run        # the plan, no writes
+{"app_root": "~/Library/Application Support/TSaR/app", "python": "written",
+ "forwarder": "written", "canon_flag": "written", "switchboard": "not started (dry run)"}
+
+$ python3 -m room.firstrun --yes
+{"canon": "tsar", "canon_flag": "written", "forwarder": "written", "python": "written",
+ "switchboard": "started", "vendors": {"claude": "written", "codex": "written"}}
+
+$ python3 -m room.firstrun --yes           # the second run changes nothing
+{"canon": "tsar", "canon_flag": "unchanged", "forwarder": "unchanged", "python": "unchanged",
+ "switchboard": "started", "vendors": {"claude": "unchanged", "codex": "unchanged"}}
+```
+
+`claude mcp get tsar` then shows `Type: stdio`, `Command: <python>`, and the forwarder; the
+Codex table reads `[mcp_servers.tsar]` with the same pair. `canon: "tsar"` is the switchboard's
+own `initialize` answer, read back by `firstrun` rather than assumed.
+
+### A seat the room judges
+
+With the entry in place, the Claude chair `vali` seats through the room's own route and the
+room judges its tools. From the room's event stream, verbatim:
+
+```text
+say booted tsar 5 e63f2878e6e94b21...
+system vali generation 4 booted tsar: 5 files read (manifest e63f2878e6e94b21); its mail is released
+say vali (VAL) booted, posture read, inbox empty; standing by for test requests.
+```
+
+Five canon reads, each one through the chair's `PreToolUse` hook. That hook denies on every
+failure (an unreachable room, a 4xx, an unreadable answer), so five reads that happened are
+five answers the room gave. Then a typed turn:
+
+```text
+say Create a file named firstrun.txt ... containing the word ok ...
+system typing the wake into vali → wake typed into vali → delivered 1 to vali via batch → batch_acked vali
+$ cat .../chairs/vali/work/firstrun.txt
+ok
+```
+
+Asked to write inside a secrets folder, the chair did not make the call: it named the rule
+(writes outside its tree go to @OC, secrets are the owner's), escalated with a room ref, and
+waited. That is the ladder working from the seat's side; the room-side deny is the OpenCode
+seat's measured receipt, above.
+
+First run also exposed two spellings that disagreed:
+
+- `resolve._product_dirs` put `~/AppData/Local/TSaR` **first** on macOS, so first run wrote
+  `switchboard_secret` there while `room.install` used `~/Library/Application Support/TSaR`.
+  POSIX now canonicalizes to the platform data dir; `canon_trust.directory()` was the second
+  hardcoded copy of the same spelling and follows it.
+- `install.read_python` demanded a `C:\` drive path, so a `python.txt` naming
+  `/opt/homebrew/...` was refused as "not an absolute path". It takes this platform's
+  absolute spelling now.
+
 ## The portability layer
 
 | File | Change |
@@ -149,6 +230,13 @@ is the first-run work below, now measured rather than assumed.
 | `room/cli_path.py` | The native Claude fallback is `claude`, not `claude.exe`, off Windows. |
 
 ## How to run it
+
+Once, on a machine that has never run the product:
+
+```sh
+python3 -m room.firstrun --dry-run     # what it would write
+python3 -m room.firstrun               # asks for a yes, then writes the five steps
+```
 
 The room needs a machine profile. For a scratch profile:
 
@@ -172,16 +260,18 @@ cd frame-rs && cargo run -- --spawn --project-root ..
 
 Ordered by what a person would hit first:
 
-1. **Installer and first run.** `Setup.exe`, the C# launcher and the PowerShell
-   setup are Windows-only. macOS needs a Rust-side first run that writes the
-   machine profile (`rooms.json`, `config.json`, canon foundation) and installs
-   the frame. This is now the hard blocker for seats, not a nicety: the `tsar`
-   canon MCP entry is the installer's job, and without it `find_wallaby` refuses
-   every Claude and Codex chair by name.
-2. **Vendor seats end to end.** The pty shim has carried the real `claude` binary
-   (boot, dialog, keys, statusline, a submitted turn). What is still unmeasured
-   is a tool call judged by the room, and the Codex launch path end to end; some
-   of its scripts are PowerShell.
+1. **The rest of first run.** `room/firstrun.py` now does the seat-critical half:
+   the interpreter file, the canon forwarder, the canon flag, the switchboard and
+   both vendor entries. Still Windows-only and still missing: creating a machine
+   profile from nothing (`rooms.json`, `config.json`, canon foundation), starting
+   the switchboard at login (launchd, where the product has a Windows task), and
+   the Rust shell calling first run with the person's consent instead of a
+   terminal command.
+2. **Vendor seats end to end.** A Claude chair seats and its boot reads are judged
+   by the room; a Write lands under the room's rules. Still unmeasured: a
+   room-side *deny* reaching a Claude tool call (the chair declined on its own
+   before calling), and the Codex launch path end to end; some of its scripts are
+   PowerShell.
 3. **Notifications.** The Windows toast path (`frame/toasts.py`) needs a macOS
    replacement (UserNotifications via the Rust shell, or `osascript`).
 4. **Push broker.** `pushbroker/ipc.py` uses pywin32 named pipes and Windows

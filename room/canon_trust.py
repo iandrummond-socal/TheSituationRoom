@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import secrets
+import sys
 
 from . import attest
 
@@ -28,10 +29,24 @@ class TrustError(RuntimeError):
         self.kind = kind
 
 
+def _local_appdata():
+    """LOCALAPPDATA as the platform spells it, with no room import (room/userdirs.local_appdata holds the same table; a test
+    pins this to it). `~/AppData/Local` is a Windows shape and not a Mac's folder."""
+    base = os.environ.get("LOCALAPPDATA")
+    if base:
+        return base
+    home = os.path.expanduser("~")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Application Support")
+    if sys.platform == "win32":
+        return os.path.join(home, "AppData", "Local")
+    return os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+
+
 def directory():
     """%LOCALAPPDATA%\\TSaR\\switchboard_secret in resolve.switchboard_secret_dir()'s profile spelling, computed here with the stdlib only:
     resolve imports config, which needs a room, and the forwarder runs on a box with none (P49-26). A test pins it to resolve's."""
-    return pathlib.Path(os.path.realpath(os.path.join(os.path.expanduser("~"), "AppData", "Local", "TSaR", "switchboard_secret")))
+    return pathlib.Path(os.path.realpath(os.path.join(_local_appdata(), "TSaR", "switchboard_secret")))
 
 
 def _text(path):

@@ -31,8 +31,9 @@ import pathlib
 import re
 import shlex
 import socket
+import sys
 
-from . import config, registry, service
+from . import config, registry, service, userdirs
 
 # An unmatched bracket is literal; stars and question marks still expand on their own.
 GLOB_CHARS = re.compile(r"[*?]|\[[^\]]*\]|\{[^}]*\}")
@@ -185,8 +186,13 @@ def key_roots():
 
 
 def _product_dirs(leaf):
-    """%LOCALAPPDATA%\\TSaR\\<leaf> as canonical paths: the profile-relative spelling always, plus LOCALAPPDATA when set."""
-    spots = [os.path.join(os.path.expanduser("~"), "AppData", "Local", "TSaR", leaf)]
+    """%LOCALAPPDATA%\\TSaR\\<leaf> as canonical paths: the profile-relative spelling always, plus LOCALAPPDATA when set.
+    On POSIX the canonical spelling is the platform data dir LOCALAPPDATA binds to (room/userdirs): `~/AppData/Local` is a
+    Windows shape, and writing it into a Mac's home would put the profile in two places at once (measured 12-9: first run
+    wrote switchboard_secret under ~/AppData/Local while install used ~/Library/Application Support)."""
+    windows_shape = os.path.join(os.path.expanduser("~"), "AppData", "Local", "TSaR", leaf) \
+        if sys.platform == "win32" else os.path.join(userdirs.local_appdata(), "TSaR", leaf)
+    spots = [windows_shape]
     if os.environ.get("LOCALAPPDATA"):
         spots.append(os.path.join(os.environ["LOCALAPPDATA"], "TSaR", leaf))
     return tuple(dict.fromkeys(real(s) for s in spots))

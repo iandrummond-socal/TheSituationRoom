@@ -382,9 +382,17 @@ def read_python(root=None):
     except (OSError, UnicodeDecodeError) as exc:
         raise InstallError(f"{path} is unreadable: {type(exc).__name__}") from exc
     exe = lines[0].strip() if lines else ""
-    if not re.fullmatch(r'[A-Za-z]:\\[^"]+', exe) or not os.path.isfile(exe):
+    if not _absolute_exe(exe) or not os.path.isfile(exe):
         raise InstallError(f"{path} does not name an absolute path to an existing file; run room.install again")
     return exe
+
+
+def _absolute_exe(exe):
+    """An interpreter path in this platform's spelling: a drive path on Windows, a rooted path elsewhere. A Mac's
+    /opt/homebrew/... is absolute; demanding `C:\\` there would refuse every macOS install (measured 12-9)."""
+    if sys.platform == "win32":
+        return bool(re.fullmatch(r'[A-Za-z]:\\[^"]+', exe))
+    return bool(re.fullmatch(r'/[^"]+', exe))
 
 
 def current(root=None):
