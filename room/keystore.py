@@ -23,7 +23,7 @@ import contextlib
 import datetime
 import getpass
 import json
-import msvcrt
+from . import filelock
 import os
 import pathlib
 import re
@@ -116,14 +116,14 @@ def _locked():
     with open(base / ".lock", "a+b") as lock:
         lock.seek(0)
         try:
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            filelock.lock(lock.fileno())
         except OSError as e:
             raise RoomError(503, f"the key store is locked by another writer: {e}") from e
         try:
             yield
         finally:
             lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            filelock.unlock(lock.fileno())
 
 
 def _replace_text(path, text):

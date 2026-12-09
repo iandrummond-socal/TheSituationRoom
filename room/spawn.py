@@ -414,6 +414,10 @@ def _launch_headless(argv, err_path, env=None):
     room/codex_spawn.py) is the shim's, and the shim hands it on to its vendor child; None is the daemon's, as every Claude
     launch is. -> the Popen (the room keeps the shim's identity from its report, not this object)."""
     with open(err_path, "ab") as err:
+        if sys.platform != "win32":
+            # POSIX has no creationflags: a new session detaches the shim the same way.
+            return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=err, stderr=err, close_fds=True, env=env,
+                                    start_new_session=True)
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=err, stderr=err, close_fds=True, env=env,
                                 creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
 

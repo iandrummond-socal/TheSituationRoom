@@ -279,6 +279,9 @@ def _spell(path):
     """[drive, *names] for `<drive>:/<name>/...` with every name made of word characters, dots and hyphens, else None. A space, bracket,
     wildcard or quote would change what the rows match."""
     text = str(path).replace("\\", "/").rstrip("/")
+    if text.startswith("/"):            # a POSIX absolute path: one empty first segment renders the leading separator
+        names = text.split("/")[1:]
+        return ["", *names] if names and all(re.fullmatch(r"[\w.-]+", n) and n.strip(".") for n in names) else None
     drive, _, rest = text.partition("/")
     names = rest.split("/") if rest else []
     if re.fullmatch(r"[A-Za-z]:", drive) and names and all(re.fullmatch(r"[\w.-]+", n) and n.strip(".") for n in names):
@@ -291,7 +294,7 @@ def _root_parts():
     segments = _spell(config.SOURCE_ROOT)
     if segments is not None:
         return segments, None
-    return None, (f"the source checkout {str(config.SOURCE_ROOT)!r} cannot be spelled in a rule (it needs a drive and names of "
+    return None, (f"the source checkout {str(config.SOURCE_ROOT)!r} cannot be spelled in a rule (it needs an absolute path and names of "
                   "letters, digits, dots, hyphens and underscores only), so the rows keyed to it match nothing; "
                   "only their relative forms hold")
 
@@ -311,7 +314,7 @@ def _wt_parts():
         return None, f"this room's worktrees root cannot be proven ({e}), so the worktree rows match nothing"
     spelled = _spell(sibling)
     if spelled is None:
-        return None, (f"this room's worktrees root {str(sibling)!r} cannot be spelled in a rule (it needs a drive and names of letters, "
+        return None, (f"this room's worktrees root {str(sibling)!r} cannot be spelled in a rule (it needs an absolute path and names of letters, "
                       "digits, dots, hyphens and underscores only), so the worktree rows match nothing")
     return spelled, None
 

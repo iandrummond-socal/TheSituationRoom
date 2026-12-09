@@ -30,7 +30,7 @@ and every other group is kept. Another process editing that file by hand is outs
 """
 import contextlib
 import json
-import msvcrt
+from . import filelock
 import os
 import pathlib
 import subprocess
@@ -171,12 +171,12 @@ def _locked(path):
     path = pathlib.Path(path)
     with open(str(path) + ".lock", "a+b") as lock:
         lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        filelock.lock(lock.fileno())
         try:
             yield
         finally:
             lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            filelock.unlock(lock.fileno())
 
 
 LEFT_SHOWN = 50                       # paths _left lists

@@ -41,8 +41,26 @@ if __package__:
 else:            # the pane's own process: it resolves nothing by room id (--dir names its dir), and importing config here needs a
     CHAIRS = None   # registry row or ROOM_HOME and can fail before main() reports (the G141 M2 source candidate, not an observed cause)
 
-k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-u32 = ctypes.WinDLL("user32", use_last_error=True)
+if sys.platform == "win32":
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+else:
+    class _WindowsOnly:
+        """A stand-in for a Windows DLL handle: attributes can be set or read, but any real call refuses by name."""
+
+        def __getattr__(self, name):
+            if name.startswith("__"):
+                raise AttributeError(name)
+            return _WindowsOnly()
+
+        def __setattr__(self, name, value):
+            pass
+
+        def __call__(self, *args, **kwargs):
+            raise NotImplementedError("room.shim needs Windows (ConPTY); the macOS seat runtime uses a pty instead")
+
+    k32 = u32 = _WindowsOnly()
+
 k32.GetConsoleWindow.restype = wintypes.HWND
 u32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
 u32.GetWindow.restype = wintypes.HWND
@@ -184,6 +202,11 @@ def _check(ok, what):
         raise ShimError(f"{what} failed, Windows error {ctypes.get_last_error()}")
 
 
+def current_process():
+    """This process as created_at takes it: a handle on Windows, a pid on POSIX."""
+    return k32.GetCurrentProcess() if sys.platform == "win32" else os.getpid()
+
+
 def created_at(handle):
     """A process's creation time (FILETIME, 100 ns ticks). With its pid, unique for the life of the box: a reused
     pid never matches, which is what lets `stop` prove it is killing the process spawn recorded and no other."""
@@ -282,7 +305,7 @@ def new_job():
     return job
 
 
-ntdll = ctypes.WinDLL("ntdll")
+ntdll = ctypes.WinDLL("ntdll") if sys.platform == "win32" else k32
 ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
 
 
@@ -452,9 +475,10 @@ class PseudoConsole:
         self._closed = self._console_closed = False
         self.retired = False           # set by retire(): the pipe and a WT pane's own keys refuse input from then on
 
-    def spawn(self, cmdline, cwd=None, env=None):
-        """Start `cmdline` on this pseudoconsole, in its own job. `env` (a mapping) is the child's WHOLE environment; None is the
-        parent's, as before."""
+    def spawn(self, command, cwd=None, env=None):
+        """Start `command` (an argv list or a command line) on this pseudoconsole, in its own job. `env` (a mapping) is the
+        child's WHOLE environment; None is the parent's, as before."""
+        cmdline = command if isinstance(command, str) else subprocess.list2cmdline(command)
         block, flags = None, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED
         if env is not None:
             text = "".join(f"{k}={v}\0" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0"
@@ -625,13 +649,29 @@ def _write_json(path, data):
     os.replace(tmp, path)
 
 
+def address_of(pipe):
+    """(address, family) for a room pipe name. Windows keeps the named pipe. POSIX has none,
+    so the same name maps to one short Unix socket path both sides compute alike."""
+    if sys.platform == "win32":
+        return pipe, "AF_PIPE"
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", pipe.rsplit("\\", 1)[-1])[:80]
+    return str(_SOCKET_DIR / f"{name}.sock"), "AF_UNIX"
+
+
 def listen(key, authkey, pipe=None):
     """Bind the generation's pipe: `pipe` (spawn's room-qualified name) when given, else the legacy name. Done BEFORE the
     shim reports in, so a report means injectable."""
     from multiprocessing.connection import Listener
     if pipe is not None and not PIPE.fullmatch(pipe):
         raise ShimError(f"{pipe!r} is not a room pipe name")
-    return Listener(pipe or pipe_name(key), family="AF_PIPE", authkey=authkey)
+    address, family = address_of(pipe or pipe_name(key))
+    if family == "AF_UNIX":
+        pathlib.Path(address).parent.mkdir(parents=True, exist_ok=True)
+        try:
+            pathlib.Path(address).unlink()
+        except FileNotFoundError:
+            pass
+    return Listener(address, family=family, authkey=authkey)
 
 
 KEYS_MAX = 4096
@@ -776,6 +816,7 @@ def _call(target, msg, timeout=5.0, chairs=None):
     from multiprocessing.connection import Client
     key, where = _endpoint(target, chairs)
     pipe = _pipe_of(target, key)
+    address, family = address_of(pipe)
     authkey = read_key(where / "inject.key")
     lock = _pane_lock(key)
     if not lock.acquire(timeout=timeout):
@@ -784,7 +825,7 @@ def _call(target, msg, timeout=5.0, chairs=None):
 
     def talk():
         try:
-            with Client(pipe, family="AF_PIPE", authkey=authkey) as c:
+            with Client(address, family=family, authkey=authkey) as c:
                 c.send(msg)
                 result["echo"] = c.recv()
         except Exception as e:          # noqa: BLE001 — named below, never swallowed
@@ -1009,7 +1050,7 @@ def run_headless(chair, here, nonce, argv, cwd=None, key=None, size=HEADLESS_SIZ
         pty = PseudoConsole(*size)
         feed = Feed(here, pty)
         ln = listen(key, authkey, pipe)
-        pty.spawn(subprocess.list2cmdline(argv), cwd)
+        pty.spawn(argv, cwd)
         return _serve(chair, here, nonce, argv, cwd, key, pty, ln, stop, [lambda: _pump(pty, feed.write)], feed,
                       headless=True, pipe=pipe)
     finally:
@@ -1074,7 +1115,7 @@ def _serve(chair, here, nonce, argv, cwd, key, pty, ln, stop, loops, feed=None, 
     headless = feed is not None if headless is None else headless
     # (pid, created) for both processes: what `stop` checks before it trusts a pid.
     report = {"chair": chair, "key": key, "nonce": nonce, "shim_pid": os.getpid(),
-              "shim_created": created_at(k32.GetCurrentProcess()), "child_pid": pty.pid, "child_created": pty.created,
+              "shim_created": created_at(current_process()), "child_pid": pty.pid, "child_created": pty.created,
               "argv": argv, "cwd": cwd or os.getcwd(), "started_at": time.time(), "exited_at": None, "exit_code": None,
               "stopped_by": None, "headless": headless, "feed": feed is not None,
               **({"pipe": pipe} if pipe is not None else {})}      # the bound name, for the handle: legacy shims report none
@@ -1119,7 +1160,7 @@ def run(chair, here, nonce, argv, cwd=None, key=None, pipe=None):
         # oc#16 b1: the same child's screen also goes to the generation's Feed, so Screen drives this pane too.
         feed, feed_error = _open_feed(here, pty)
         ln = listen(key, authkey, pipe)
-        pty.spawn(subprocess.list2cmdline(argv), cwd)
+        pty.spawn(argv, cwd)
 
         def to_pane(data, n=wintypes.DWORD()):
             k32.WriteFile(hout, data, len(data), ctypes.byref(n), None)
@@ -1177,7 +1218,7 @@ def main(args=None):
     argv = a.argv[1:] if a.argv[:1] == ["--"] else a.argv
     if not argv:
         p.error("no vendor command after --")
-    if a.headless:
+    if a.headless or sys.platform != "win32":
         try:
             cols, rows = (int(n) for n in (a.size or "x".join(map(str, HEADLESS_SIZE))).lower().split("x"))
             return run_headless(a.chair, a.dir, a.nonce, argv, a.cwd, a.key, (cols, rows), a.pipe)
@@ -1194,6 +1235,213 @@ def main(args=None):
         time.sleep(30)
         return 1
 
+
+
+# ---- POSIX (macOS, Linux): a pty and a Unix socket where Windows has ConPTY and a named pipe -------------------------
+# The pane contract stays PseudoConsole's: size, spawn, read, write, resize, wait, end, retire, close, pid, created,
+# retired. The room's own side (Feed, _serve, inject and keys) is shared and unchanged.
+if sys.platform != "win32":
+    import contextlib
+    import errno
+    import fcntl
+    import pty as _pty
+    import shlex
+    import signal
+    import struct
+    import termios
+
+    _SOCKET_DIR = pathlib.Path("/tmp") / f"tsar-{os.getuid()}"
+
+    def _created_at(pid):
+        """A process's start time as epoch seconds, from ps. With its pid it is unique for the life of the box."""
+        try:
+            out = subprocess.run(["ps", "-p", str(int(pid)), "-o", "lstart="], capture_output=True, text=True,
+                                 timeout=5).stdout.strip()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        if not out:
+            return None
+        try:
+            return time.mktime(time.strptime(out, "%a %b %d %H:%M:%S %Y"))
+        except ValueError:
+            return None
+
+    def _zombie(pid):
+        try:
+            out = subprocess.run(["ps", "-p", str(int(pid)), "-o", "stat="], capture_output=True, text=True,
+                                 timeout=5).stdout.strip()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+        return out.startswith("Z")
+
+    def _alive(pid, created=None):
+        if not isinstance(pid, int) or pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            pass
+        if _zombie(pid):
+            return False
+        return created is None or _created_at(pid) == created
+
+    def _end_by_identity(pid, created, wait_s=5.0, slack=0):
+        if not _alive(pid):
+            return "gone"
+        got = _created_at(pid)
+        if got is not None and abs(got - created) > slack:
+            return "reused"
+
+        def send(sig):
+            try:
+                if os.getpgid(pid) == pid:
+                    os.killpg(pid, sig)
+                else:
+                    os.kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            send(sig)
+            end = time.monotonic() + wait_s
+            while time.monotonic() < end:
+                if not _alive(pid):
+                    return "stopped"
+                time.sleep(0.05)
+        return f"NOT stopped: still running {wait_s}s after SIGTERM and SIGKILL"
+
+    def host_window():
+        return None
+
+    class _PosixPseudoConsole:
+        """One pty and the one child attached to it: the POSIX half of PseudoConsole's contract."""
+
+        def __init__(self, cols, rows):
+            self._master, self._slave = _pty.openpty()
+            self.size = (cols, rows)
+            self._proc = None
+            self.pid = self.created = None
+            self._wlock = threading.Lock()
+            self._closed = False
+            self.retired = False
+            self._set_size(cols, rows)
+
+        def _set_size(self, cols, rows):
+            fcntl.ioctl(self._master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+        def spawn(self, command, cwd=None, env=None):
+            argv = shlex.split(command) if isinstance(command, str) else list(command)
+            self._proc = subprocess.Popen(argv, stdin=self._slave, stdout=self._slave, stderr=self._slave,
+                                          cwd=cwd, env=env, start_new_session=True, close_fds=True)
+            os.close(self._slave)
+            self._slave = None
+            self.pid = self._proc.pid
+            self.created = _created_at(self.pid)
+            return self.pid
+
+        def write(self, data):
+            with self._wlock:
+                return os.write(self._master, data)
+
+        def read(self, n=16384):
+            """Blocking. b"" means the pty closed."""
+            try:
+                return os.read(self._master, n)
+            except OSError as exc:
+                if exc.errno == errno.EIO:       # every slave closed: the child is gone
+                    return b""
+                raise
+
+        def resize(self, cols, rows):
+            self._set_size(cols, rows)
+            self.size = (cols, rows)
+            with contextlib.suppress(OSError):
+                os.killpg(self.pid, signal.SIGWINCH)
+
+        def wait(self, timeout=None):
+            if self._proc is None:
+                return None
+            try:
+                return self._proc.wait(timeout)
+            except subprocess.TimeoutExpired:
+                return None
+
+        def end(self, grace=STOP_GRACE_S):
+            if self._proc is not None:
+                with contextlib.suppress(OSError):
+                    os.killpg(self.pid, signal.SIGTERM)
+            code = self.wait(grace)
+            if code is None:
+                with contextlib.suppress(OSError):
+                    os.killpg(self.pid, signal.SIGKILL)
+                code = self.wait(5)
+            return code
+
+        def retire(self, settle=RETIRE_SETTLE_S, again=RETIRE_AGAIN_S):
+            self.retired = True
+            self.write(b"\x1b")
+            time.sleep(settle)
+            killed = self._end_members()
+            time.sleep(again)
+            killed += self._end_members()
+            return {"killed": killed, "left": self._members()}
+
+        def _members(self):
+            try:
+                out = subprocess.run(["ps", "-o", "pid=", "-g", str(self.pid)], capture_output=True, text=True,
+                                     timeout=5).stdout
+            except (OSError, subprocess.SubprocessError):
+                return []
+            return [int(line) for line in out.split() if line.isdigit()]
+
+        def _end_members(self):
+            killed = []
+            for pid in self._members():
+                if pid == self.pid:
+                    continue
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                    killed.append([pid, ""])
+                except ProcessLookupError:
+                    pass
+            return killed
+
+        def close(self):
+            if self._closed:
+                return
+            self._closed = True
+            if self._slave is not None:
+                with contextlib.suppress(OSError):
+                    os.close(self._slave)
+            if self._proc is not None and self._proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    os.killpg(self.pid, signal.SIGKILL)
+            with contextlib.suppress(OSError):
+                os.close(self._master)
+
+    def _free_ram():
+        """Physical memory available right now, in bytes: vm_stat on macOS, /proc/meminfo elsewhere."""
+        if sys.platform == "darwin":
+            out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+            page = int(re.search(r"page size of (\d+) bytes", out).group(1)) if "page size of" in out else 4096
+            pages = 0
+            for line in out.splitlines():
+                name, _, value = line.partition(":")
+                if name.strip() in ("Pages free", "Pages inactive", "Pages speculative"):
+                    pages += int(value.strip().rstrip("."))
+            return pages * page
+        for line in pathlib.Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+        raise ShimError("cannot read available memory")
+
+    PseudoConsole = _PosixPseudoConsole
+    free_ram = _free_ram
+    created_at = _created_at
+    alive = _alive
+    end_by_identity = _end_by_identity
 
 if __name__ == "__main__":
     sys.exit(main())

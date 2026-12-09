@@ -5,6 +5,7 @@ ever adding that folder to the User PATH. find() asks the daemon's own PATH, the
 (gh_remote.current_which), then, for claude only, that one folder. None when nobody has it: the caller says so by name.
 """
 import pathlib
+import sys
 
 from . import gh_remote, preview_setup
 
@@ -16,5 +17,5 @@ def find(name):
     found = gh_remote.current_which(name)
     if found or name != "claude":
         return found
-    native = pathlib.Path.home() / ".local" / "bin" / "claude.exe"
+    native = pathlib.Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
     return str(native) if native.is_file() else None

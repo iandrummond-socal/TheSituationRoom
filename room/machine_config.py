@@ -39,7 +39,7 @@ DEFAULT_ZONE = "UTC"                            # a machine that names no zone r
 ZONE_NAME = re.compile(r"UTC|[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)+")    # SHAPE only: whether the zone exists is a ZoneInfo lookup (preflight, set_zone), which a tzdata-less load must not need
 REQUIRED = (*PATH_KEYS, DOCS_KEY)               # the keys a launch point needs present (require()); load() never demands them
 VENDORS_KEY = "vendors"                         # optional (public distro): the coding vendor(s) the person selected, claude, codex or both; absent means today's two-vendor behaviour
-VENDOR_CHOICES = ("claude", "codex", "both")
+VENDOR_CHOICES = ("claude", "codex", "opencode", "both")
 KEYS = (*REQUIRED, GH_KEY, CODEX_HOME_KEY, CODEX_PIN_KEY, PROJECTS_ROOT_KEY, ZONE_KEY, VENDORS_KEY)
 DOC_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.md")      # a plain file name: no folder, no separator, no space
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")    # a GitHub login; never starts with "-": it goes into gh's argv and must not read as a flag
@@ -71,7 +71,7 @@ def check_docs(value):
 
 
 def check_path(value):
-    if not isinstance(value, str) or not pathlib.PureWindowsPath(value).is_absolute():
+    if not isinstance(value, str) or not pathlib.Path(value).is_absolute():
         raise ValueError("must be an absolute path")
     return value
 
@@ -106,7 +106,7 @@ def check_pin(value):
     unknown, missing = sorted(set(value) - set(PIN_KEYS)), [name for name in PIN_KEYS if name not in value]
     if unknown or missing:
         raise ValueError(f"must hold exactly {', '.join(PIN_KEYS)}" + (f" (missing {', '.join(missing)})" if missing else "") + (f" (unknown {', '.join(map(repr, unknown))})" if unknown else ""))
-    if not isinstance(value["exe"], str) or not pathlib.PureWindowsPath(value["exe"]).is_absolute():
+    if not isinstance(value["exe"], str) or not pathlib.Path(value["exe"]).is_absolute():
         raise ValueError("exe must be an absolute path")
     for name in PIN_KEYS[1:]:
         if not isinstance(value[name], str) or not SHA256.fullmatch(value[name]):

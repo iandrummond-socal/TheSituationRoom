@@ -21,7 +21,7 @@ onto a fresh read; `pairs` merges the unsaved stamps over what it reads. The leg
 failed save fails the call by name (a named divergence), while boot, which never refuses, turns it into a warning line.
 """
 import contextlib
-import msvcrt
+from . import filelock
 import os
 import re
 import threading
@@ -102,7 +102,7 @@ class Decls:
                 while True:
                     try:
                         handle.seek(0)
-                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        filelock.lock(handle.fileno(), blocking=False)
                         break
                     except OSError as exc:
                         if time.monotonic() >= deadline:
@@ -112,7 +112,7 @@ class Decls:
                     yield
                 finally:
                     handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                    filelock.unlock(handle.fileno())
 
     def read(self):
         return _read(self.path)

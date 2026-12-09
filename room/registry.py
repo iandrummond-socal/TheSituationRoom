@@ -9,7 +9,7 @@ import socket
 import tempfile
 import time
 
-import msvcrt
+from . import filelock
 
 
 TSAR_PORT = 8787
@@ -178,12 +178,12 @@ def _locked(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(str(path) + ".lock", "a+b") as lock:
         lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        filelock.lock(lock.fileno())
         try:
             yield
         finally:
             lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            filelock.unlock(lock.fileno())
 
 
 def _write(path, data):

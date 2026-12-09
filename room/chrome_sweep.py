@@ -23,6 +23,7 @@ handoffs until the chair is finally removed; this is not a routine reclaim.
 import ctypes
 import json
 import subprocess
+import sys
 from ctypes import wintypes
 
 from . import config, resolve, shim, worktrees
@@ -35,7 +36,7 @@ _CIM = ("Get-CimInstance Win32_Process -Filter \"Name='%IMAGE%'\" | Select-Objec
         "@{n='Created';e={$_.CreationDate.ToFileTimeUtc()}} | ConvertTo-Json -Compress")
 _OUTCOME = {"stopped": "stopped", "gone": "gone", "reused": "skipped"}       # anything else is a failed stop
 
-_shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+_shell32 = ctypes.WinDLL("shell32", use_last_error=True) if sys.platform == "win32" else shim.k32
 _shell32.CommandLineToArgvW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
 _shell32.CommandLineToArgvW.restype = ctypes.POINTER(wintypes.LPWSTR)
 shim.k32.LocalFree.argtypes = [ctypes.c_void_p]

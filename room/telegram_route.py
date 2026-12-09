@@ -14,7 +14,7 @@ The daemon owns every write here; rules.py denies a chair's mutation. A file is 
 """
 import contextlib
 import json
-import msvcrt
+from . import filelock
 import os
 import re
 import stat
@@ -66,7 +66,7 @@ class PollLock:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT)
         try:
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            filelock.lock(fd, blocking=False)
         except OSError:
             os.close(fd)
             return False
@@ -76,7 +76,7 @@ class PollLock:
     def release(self):
         if self.fd is not None:
             with contextlib.suppress(OSError):
-                msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
+                filelock.unlock(self.fd)
             os.close(self.fd)
             self.fd = None
 
@@ -103,11 +103,11 @@ def locked(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT)
     try:
-        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)            # retries for ~10 s, then raises OSError
+        filelock.lock(fd)            # retries for ~10 s, then raises OSError
         try:
             yield
         finally:
-            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            filelock.unlock(fd)
     finally:
         os.close(fd)
 

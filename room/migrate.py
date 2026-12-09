@@ -31,6 +31,8 @@ def declared(chair, arc, own_sessions=(), path=None):
     From the declarations file, so a Codex relay seat counts too (the roster only lists Claude sessions)."""
     try:
         decls = roster.load_declarations(path)
+    except FileNotFoundError:
+        return []                            # no declarations file: a machine that never had a relay, so no relay seats
     except (OSError, ValueError):
         return None                          # unreadable: the caller refuses rather than guess
     return [dict(d, harness_id=h) for h, d in decls.items()
