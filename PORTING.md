@@ -168,10 +168,11 @@ vendor entry at all and is asked for no sign-in: that seat is handed its MCP ser
 (`room.opencode.mcp_servers`), canon included, so a person with no Claude or Codex account can run the
 product on OpenCode Go alone.
 
-The shell asks, in dialogs, the two things it cannot answer for a person: which vendor (Claude and
-Codex, or OpenCode Go alone) and where their universal docs are — a folder it scans for `.md` files,
-or a starter it writes for them. It then runs the command and shows the outcome. A terminal run
-still asks the same two questions on stdin.
+The shell's startup surface is an in-app form asking the two things it cannot answer for a person:
+which seats (Claude, Codex, OpenCode Go) and where their universal docs are — a folder it scans for
+`.md` files, or a starter it writes for them. It runs the command and shows the outcome in the page.
+The tray's "First run…" item keeps the AppleScript dialog path, and a terminal run still asks the same
+questions on stdin.
 
 Step 0 is `room.init` and only runs on a machine that has no profile; it needs the person's own
 universal docs (`--universal`, `--universal-docs`), because init authors none. With

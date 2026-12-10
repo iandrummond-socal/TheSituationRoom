@@ -8,14 +8,17 @@
 //!                [--check-setup]
 //!
 //! --spawn starts `python -m room --room tsar` in the project root and stops it on quit.
-//! On a machine with no profile (no app root, no registry) it offers the first run in a
-//! Terminal — `python -m room.firstrun` asks for the person's universal docs and the vendor
-//! consent there, because neither is a thing a shell can answer for them. `--check-setup`
-//! prints `set up` or `not set up` and exits, so the check is testable without a window.
+//! On a machine with no profile (no app root, no registry) the window opens an in-app
+//! first-run form instead of the cockpit: the seat vendors, and the folder holding the
+//! person's universal docs (or a starter it writes for them). The tray's "First run…"
+//! item keeps the dialog path. `--check-setup` prints `set up` or `not set up` and exits,
+//! so the check is testable without a window.
 
 use std::{
+    cell::RefCell,
     path::{Path, PathBuf},
     process::{Child, Command},
+    rc::{Rc, Weak},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -251,9 +254,172 @@ fn first_run_setup(project_root: &Path, python: &str) -> Option<String> {
     Some(report)
 }
 
-/// Ask before doing anything: a machine that is not set up still opens the window it was asked for.
-fn offer_first_run(project_root: &Path, python: &str) {
-    let _ = first_run_setup(project_root, python);
+/// The in-app first run: the same two questions the dialogs ask, in the window the shell already owns.
+/// The page posts JSON to the shell; the shell answers by evaluating `window.firstRun.*`.
+const FIRST_RUN_HTML: &str = r#"<!doctype html>
+<meta charset="utf-8">
+<title>Set up The Rust Room</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 36px 40px; max-width: 680px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  p.lead { margin: 0 0 26px; opacity: .8; }
+  fieldset { border: 1px solid rgba(128,128,128,.35); border-radius: 10px; margin: 0 0 18px; padding: 14px 16px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display: block; margin: 6px 0; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  input[type=text] { flex: 1; padding: 7px 9px; border-radius: 7px; border: 1px solid rgba(128,128,128,.5); background: transparent; color: inherit; }
+  button { padding: 7px 14px; border-radius: 7px; border: 1px solid rgba(128,128,128,.5); background: rgba(128,128,128,.12); color: inherit; font: inherit; cursor: pointer; }
+  button.primary { background: #2f6fde; border-color: #2f6fde; color: white; font-weight: 600; padding: 9px 22px; }
+  button:disabled { opacity: .5; cursor: default; }
+  pre { white-space: pre-wrap; margin-top: 18px; padding: 12px; border-radius: 8px; background: rgba(128,128,128,.12); min-height: 1em; }
+</style>
+<h1>The Rust Room</h1>
+<p class="lead">This Mac is not set up yet. First run writes your machine profile, starts the switchboard,
+and puts the room's canon server where the seats can reach it.</p>
+<fieldset>
+  <legend>Which seats?</legend>
+  <label><input type="checkbox" name="vendor" value="claude"> Claude</label>
+  <label><input type="checkbox" name="vendor" value="codex"> Codex</label>
+  <label><input type="checkbox" name="vendor" value="opencode"> OpenCode Go (no Claude or Codex account needed)</label>
+</fieldset>
+<fieldset>
+  <legend>Your rules</legend>
+  <p style="margin:0 0 8px;opacity:.8">A chair is given your universal docs: the rules in your own words.
+  The first run writes none of them for you.</p>
+  <label><input type="radio" name="docs" value="starter" checked> Write me a starter I can edit</label>
+  <label><input type="radio" name="docs" value="folder"> Use the .md files in a folder</label>
+  <div class="row">
+    <input type="text" id="folder" placeholder="/path/to/your/rules" autocomplete="off">
+    <button type="button" id="choose">Choose&hellip;</button>
+  </div>
+</fieldset>
+<button class="primary" id="go">Set up</button>
+<pre id="out"></pre>
+<script>
+  const send = (message) => window.ipc.postMessage(JSON.stringify(message));
+  const out = document.getElementById("out");
+  const go = document.getElementById("go");
+  const folder = document.getElementById("folder");
+  document.getElementById("choose").onclick = () => send({kind: "choose-folder"});
+  go.onclick = () => {
+    const vendors = [...document.querySelectorAll("input[name=vendor]:checked")].map((box) => box.value);
+    const docs = document.querySelector("input[name=docs]:checked").value;
+    go.disabled = true;
+    out.textContent = "Setting up\u2026 this can take a minute.";
+    send({kind: "submit", vendors, docs, folder: folder.value});
+  };
+  window.firstRun = {
+    folder: (path) => { folder.value = path; },
+    done: (ok, report) => { out.textContent = report; if (!ok) go.disabled = false; },
+  };
+</script>
+"#;
+
+const VENDORS: [&str; 3] = ["claude", "codex", "opencode"];
+
+/// The form's answers -> the first run's vendor list and docs choice. Pure apart from reading the chosen folder,
+/// so the mapping is tested without a window. An error is shown in the page, never run.
+fn firstrun_plan(value: &serde_json::Value) -> Result<(String, Option<(PathBuf, Vec<String>)>), String> {
+    let chosen: Vec<&str> = value
+        .get("vendors")
+        .and_then(|v| v.as_array())
+        .map(|rows| rows.iter().filter_map(|row| row.as_str()).collect())
+        .unwrap_or_default();
+    if let Some(unknown) = chosen.iter().find(|name| !VENDORS.contains(name)) {
+        return Err(format!("{unknown:?} is not a seat vendor this first run knows."));
+    }
+    let vendors: Vec<&str> = VENDORS.iter().copied().filter(|name| chosen.contains(name)).collect();
+    if vendors.is_empty() {
+        return Err("Choose at least one seat vendor.".to_string());
+    }
+    let docs = match value.get("docs").and_then(|v| v.as_str()).unwrap_or("starter") {
+        "starter" => None,
+        "folder" => {
+            let text = value.get("folder").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if text.is_empty() {
+                return Err("Choose the folder holding your rules, or write a starter.".to_string());
+            }
+            let folder = PathBuf::from(text);
+            if !folder.is_absolute() {
+                return Err("The rules folder needs a full path, starting at /.".to_string());
+            }
+            let names = docs_in(&folder);
+            if names.is_empty() {
+                return Err(format!("{} holds no .md files; choose another folder or write a starter.", folder.display()));
+            }
+            Some((folder, names))
+        }
+        _ => return Err("The form's rules choice is not one this first run knows.".to_string()),
+    };
+    Ok((vendors.join(","), docs))
+}
+
+/// Run the first run for a submitted form. -> (ok, the report the page shows).
+fn first_run_from_form(body: &str, project_root: &Path, python: &str) -> (bool, String) {
+    let value: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
+    let (vendors, docs) = match firstrun_plan(&value) {
+        Ok(plan) => plan,
+        Err(message) => return (false, message),
+    };
+    let argv = firstrun_argv(python, &vendors, docs.as_ref().map(|(folder, names)| (folder.as_path(), names.as_slice())));
+    match Command::new(&argv[0]).args(&argv[1..]).current_dir(project_root).output() {
+        Ok(done) if done.status.success() => (
+            true,
+            format!("The room is set up.\n\n{}", one_line(&String::from_utf8_lossy(&done.stdout), 600)),
+        ),
+        Ok(done) => (
+            false,
+            format!("The first run stopped.\n\n{}", one_line(&String::from_utf8_lossy(&done.stderr), 600)),
+        ),
+        Err(error) => (false, format!("The first run could not start: {error}")),
+    }
+}
+
+fn json_string(text: &str) -> String {
+    serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_string())
+}
+
+fn eval_in(webview: &Weak<RefCell<Option<wry::WebView>>>, script: &str) {
+    if let Some(slot) = webview.upgrade() {
+        let borrowed = slot.borrow();
+        if let Some(webview) = borrowed.as_ref() {
+            let _ = webview.evaluate_script(script);
+        }
+    }
+}
+
+fn load_in(webview: &Weak<RefCell<Option<wry::WebView>>>, url: &str) {
+    if let Some(slot) = webview.upgrade() {
+        let borrowed = slot.borrow();
+        if let Some(webview) = borrowed.as_ref() {
+            let _ = webview.load_url(url);
+        }
+    }
+}
+
+/// One message from the first-run page: pick a folder, or submit the form. The answer goes back by script.
+fn handle_first_run_message(body: &str, project_root: &Path, python: &str,
+                            webview: &Weak<RefCell<Option<wry::WebView>>>, url: &str) {
+    let value: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
+    match value.get("kind").and_then(|v| v.as_str()).unwrap_or("") {
+        "choose-folder" => {
+            if let Some(folder) = ask_folder("Choose the folder holding your rules (.md files)") {
+                eval_in(webview, &format!("window.firstRun&&window.firstRun.folder({});",
+                                          json_string(&folder.display().to_string())));
+            }
+        }
+        "submit" => {
+            let (ok, report) = first_run_from_form(body, project_root, python);
+            if ok {
+                load_in(webview, url);
+            } else {
+                eval_in(webview, &format!("window.firstRun&&window.firstRun.done({},{})",
+                                          ok, json_string(&report)));
+            }
+        }
+        _ => {}
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -584,9 +750,7 @@ fn main() -> Result<()> {
         println!("{}", json!({"asks": asks, "notices": notices, "after": seq}));
         return Ok(());
     }
-    if !is_set_up() && !url_answers(&args.url) {
-        offer_first_run(&args.project_root, &args.python);      // a cockpit already answering is not blocked by it
-    }
+    let first_run = !is_set_up() && !url_answers(&args.url);      // a cockpit already answering is not blocked by it
     let mut room: Option<Child> = if args.spawn && is_set_up() && !url_answers(&args.url) {
         Some(spawn_room(&args)?)
     } else {
@@ -605,8 +769,20 @@ fn main() -> Result<()> {
         builder = builder.with_position(PhysicalPosition::new(x, y));
     }
     let window = builder.build(&event_loop)?;
-    let webview = WebViewBuilder::new()
-        .with_url(&args.url)
+    let webview_slot: Rc<RefCell<Option<wry::WebView>>> = Rc::new(RefCell::new(None));
+    let builder = WebViewBuilder::new();
+    let builder = if first_run {
+        let slot = Rc::downgrade(&webview_slot);
+        let root = args.project_root.clone();
+        let python = args.python.clone();
+        let url = args.url.clone();
+        builder.with_html(FIRST_RUN_HTML).with_ipc_handler(move |request| {
+            handle_first_run_message(request.body(), &root, &python, &slot, &url);
+        })
+    } else {
+        builder.with_url(&args.url)
+    };
+    let webview = builder
         .with_new_window_req_handler(|url, _features| {
             if url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost") {
                 wry::NewWindowResponse::Allow
@@ -616,6 +792,8 @@ fn main() -> Result<()> {
             }
         })
         .build(&window)?;
+    *webview_slot.borrow_mut() = Some(webview);
+    let webview_slot = webview_slot.clone();
 
     let tray_menu = Menu::new();
     let show = MenuItem::new("Show The Rust Room", true, None);
@@ -666,7 +844,9 @@ fn main() -> Result<()> {
                     if event.id == show_id {
                         raise(&window);
                     } else if event.id == reload_id {
-                        let _ = webview.reload();
+                        if let Some(webview) = webview_slot.borrow().as_ref() {
+                            let _ = webview.reload();
+                        }
                     } else if event.id == setup_id {
                         let _ = first_run_setup(&setup_root, &setup_python);
                     } else if event.id == quit_id {
@@ -810,6 +990,47 @@ mod tests {
         std::fs::write(dir.join("ignore.txt"), "x").unwrap();
         assert_eq!(docs_in(&dir), vec!["NOTES.md".to_string(), "RULES.md".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_form_plan_joins_vendors_and_takes_a_starter_or_a_folder() {
+        let starter = firstrun_plan(&serde_json::json!({"vendors": ["codex", "claude"], "docs": "starter"})).unwrap();
+        assert_eq!(starter.0, "claude,codex");
+        assert!(starter.1.is_none());
+
+        let dir = std::env::temp_dir().join(format!("frame-rs-form-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("RULES.md"), "# r").unwrap();
+        std::fs::write(dir.join("NOTES.md"), "# n").unwrap();
+        std::fs::write(dir.join("ignore.txt"), "x").unwrap();
+        let folder = firstrun_plan(&serde_json::json!({
+            "vendors": ["opencode"], "docs": "folder", "folder": dir.display().to_string()})).unwrap();
+        assert_eq!(folder.0, "opencode");
+        let (path, names) = folder.1.unwrap();
+        assert_eq!(path, dir);
+        assert_eq!(names, vec!["NOTES.md".to_string(), "RULES.md".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_form_plan_refuses_an_empty_unknown_or_unusable_choice() {
+        for (value, why) in [
+            (serde_json::json!({"vendors": [], "docs": "starter"}), "no vendor"),
+            (serde_json::json!({"vendors": ["nobody"], "docs": "starter"}), "unknown vendor"),
+            (serde_json::json!({"vendors": ["claude"], "docs": "folder", "folder": "relative"}).clone(), "relative"),
+            (serde_json::json!({"vendors": ["claude"], "docs": "folder", "folder": "/no/such/folder-xyz"}), "missing"),
+            (serde_json::json!({"vendors": ["claude"], "docs": "nonsense"}), "unknown docs"),
+        ] {
+            assert!(firstrun_plan(&value).is_err(), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_bad_form_is_reported_and_runs_nothing() {
+        let (ok, report) = first_run_from_form("{\"vendors\":[]}", Path::new("/"), "/definitely/not/a/python");
+        assert!(!ok);
+        assert!(report.contains("at least one"), "{report}");
     }
 
     #[test]
