@@ -531,20 +531,17 @@ Ordered by what a person would hit first:
    Codex turn completes. Still unmeasured: a room-side *deny* reaching a Claude or
    Codex call (each vendor's model declined on its own before calling), and the
    Codex pane path (`codex_spawn.py`), which no seat uses.
-3. **Notifications.** The Windows toast path (`frame/toasts.py`) needs a macOS
-   replacement (UserNotifications via the Rust shell, or `osascript`).
+3. **Notifications.** Done in the Rust shell: `frame-rs` posts macOS
+   notifications with `osascript` for Desk asks and `say to=desktop`, and polls
+   `/api/notices`. The Windows toast path (`frame/toasts.py`) is untouched.
 4. **Push broker.** The IPC transport (Unix sockets), the launchd service install, the
    account/operator commands, Keychain-backed secret storage and the app-tree
    `update`/`inventory` are ported. See "The push broker and client after a reboot".
 5. **Chrome/layout integration.** `room/layout.py` drives a Chrome app window on
    Windows. The Rust shell replaces that surface.
-6. **Test suite.** The whole suite runs on macOS with a scratch registry: 9610
-   tests, of which 805 distinct cases fail (measured 12-9; it was 1182 before the
-   two fixes below, and 378 cases were fixed by them). The failures are mostly the
-   tests asserting Windows: 513 case-failures name a `C:` path, 126 run PowerShell
-   or a `.ps1`, 78 use a Win32 API (`ctypes.WinDLL`, `msvcrt`), and the rest are
-   deeper fixture mismatches. Two kinds of work, not one: make the Windows-shaped
-   tests platform-aware (a `skipUnless(win32)` where Windows is the subject, a
-   platform path where it is a fixture), and fix what they expose about the engine.
-   The first real find was canon refusing every path under a symlinked ancestor —
-   on macOS that is `/tmp`, and the system temp dir every test uses.
+6. **Test suite.** The whole suite runs on macOS with a scratch registry: 9606
+   tests, 0 failures, 0 errors, 188 skipped (measured 12-10). The skips are the
+   Windows-subject modules (the walk job, the launcher exe, pywin32 names) and
+   platform-specific fixtures. Run
+   `ROOM_MACHINE_CONFIG=... ROOM_REGISTRY=... ROOM_HOME=... python3 -m unittest discover -s room/tests -t .`
+   with port 8787 free.
