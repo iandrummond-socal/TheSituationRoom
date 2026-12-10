@@ -7,7 +7,9 @@
 //!     tsar-frame [--url http://127.0.0.1:8787/] [--spawn] [--project-root DIR] [--python PATH]
 //!                [--check-setup]
 //!
-//! --spawn starts `python -m room --room tsar` in the project root and stops it on quit.
+//! --spawn starts `python -m room --room tsar` in the project root and stops it on quit;
+//! after the in-app first run it starts the room that setup just configured, once the
+//! cockpit answers.
 //! On a machine with no profile (no app root, no registry) the window opens an in-app
 //! first-run form instead of the cockpit: the seat vendors, and the folder holding the
 //! person's universal docs (or a starter it writes for them). The tray's "First run…"
@@ -318,9 +320,12 @@ and puts the room's canon server where the seats can reach it.</p>
 
 const VENDORS: [&str; 3] = ["claude", "codex", "opencode"];
 
+/// A parsed form answer: the vendor list, and the rules folder with its doc names when one was chosen.
+type FirstRunPlan = Result<(String, Option<(PathBuf, Vec<String>)>), String>;
+
 /// The form's answers -> the first run's vendor list and docs choice. Pure apart from reading the chosen folder,
 /// so the mapping is tested without a window. An error is shown in the page, never run.
-fn firstrun_plan(value: &serde_json::Value) -> Result<(String, Option<(PathBuf, Vec<String>)>), String> {
+fn firstrun_plan(value: &serde_json::Value) -> FirstRunPlan {
     let chosen: Vec<&str> = value
         .get("vendors")
         .and_then(|v| v.as_array())
@@ -389,18 +394,16 @@ fn eval_in(webview: &Weak<RefCell<Option<wry::WebView>>>, script: &str) {
     }
 }
 
-fn load_in(webview: &Weak<RefCell<Option<wry::WebView>>>, url: &str) {
-    if let Some(slot) = webview.upgrade() {
-        let borrowed = slot.borrow();
-        if let Some(webview) = borrowed.as_ref() {
-            let _ = webview.load_url(url);
-        }
+fn open_page(webview: &Rc<RefCell<Option<wry::WebView>>>, url: &str) {
+    if let Some(webview) = webview.borrow().as_ref() {
+        let _ = webview.load_url(url);
     }
 }
 
-/// One message from the first-run page: pick a folder, or submit the form. The answer goes back by script.
+/// One message from the first-run page: pick a folder, or submit the form. The answer goes back by script;
+/// a successful setup raises `open_after_setup` so the event loop can start the room before loading it.
 fn handle_first_run_message(body: &str, project_root: &Path, python: &str,
-                            webview: &Weak<RefCell<Option<wry::WebView>>>, url: &str) {
+                            webview: &Weak<RefCell<Option<wry::WebView>>>, open_after_setup: &AtomicBool) {
     let value: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
     match value.get("kind").and_then(|v| v.as_str()).unwrap_or("") {
         "choose-folder" => {
@@ -412,7 +415,7 @@ fn handle_first_run_message(body: &str, project_root: &Path, python: &str,
         "submit" => {
             let (ok, report) = first_run_from_form(body, project_root, python);
             if ok {
-                load_in(webview, url);
+                open_after_setup.store(true, Ordering::SeqCst);
             } else {
                 eval_in(webview, &format!("window.firstRun&&window.firstRun.done({},{})",
                                           ok, json_string(&report)));
@@ -535,19 +538,19 @@ fn room_id_from(registry: &Path, project_root: &Path) -> Option<String> {
     None
 }
 
-fn spawn_room(args: &Args) -> Result<Child> {
+fn spawn_room(project_root: &Path, python: &str) -> Result<Child> {
     let registry = tsar_dir().join("machine").join("rooms.json");
-    let room = room_id_from(&registry, &args.project_root).unwrap_or_else(|| "tsar".to_string());
-    Command::new(&args.python)
+    let room = room_id_from(&registry, project_root).unwrap_or_else(|| "tsar".to_string());
+    Command::new(python)
         .args(["-m", "room", "--room", &room])
-        .current_dir(&args.project_root)
+        .current_dir(project_root)
         .spawn()
         .with_context(|| {
             format!(
                 "starting {} -m room --room {} in {}",
-                args.python,
+                python,
                 room,
-                args.project_root.display()
+                project_root.display()
             )
         })
 }
@@ -752,7 +755,7 @@ fn main() -> Result<()> {
     }
     let first_run = !is_set_up() && !url_answers(&args.url);      // a cockpit already answering is not blocked by it
     let mut room: Option<Child> = if args.spawn && is_set_up() && !url_answers(&args.url) {
-        Some(spawn_room(&args)?)
+        Some(spawn_room(&args.project_root, &args.python)?)
     } else {
         None
     };
@@ -770,14 +773,15 @@ fn main() -> Result<()> {
     }
     let window = builder.build(&event_loop)?;
     let webview_slot: Rc<RefCell<Option<wry::WebView>>> = Rc::new(RefCell::new(None));
+    let open_after_setup = Arc::new(AtomicBool::new(false));
     let builder = WebViewBuilder::new();
     let builder = if first_run {
         let slot = Rc::downgrade(&webview_slot);
         let root = args.project_root.clone();
         let python = args.python.clone();
-        let url = args.url.clone();
+        let open = open_after_setup.clone();
         builder.with_html(FIRST_RUN_HTML).with_ipc_handler(move |request| {
-            handle_first_run_message(request.body(), &root, &python, &slot, &url);
+            handle_first_run_message(request.body(), &root, &python, &slot, &open);
         })
     } else {
         builder.with_url(&args.url)
@@ -825,6 +829,12 @@ fn main() -> Result<()> {
     let quit_id = quit.id().clone();
     let setup_root = args.project_root.clone();
     let setup_python = args.python.clone();
+    let after_open = open_after_setup.clone();
+    let after_spawn = args.spawn;
+    let after_root = args.project_root.clone();
+    let after_python = args.python.clone();
+    let after_url = args.url.clone();
+    let mut waiting: Option<(Instant, Instant)> = None;
     let menu_events = MenuEvent::receiver();
     let hotkey_events = GlobalHotKeyEvent::receiver();
 
@@ -840,6 +850,32 @@ fn main() -> Result<()> {
                 window.set_visible(false);
             }
             Event::MainEventsCleared => {
+                if after_open.swap(false, Ordering::SeqCst) {
+                    // First run succeeded: start the room it just configured, then load it once it answers.
+                    if after_spawn && room.is_none() {
+                        match spawn_room(&after_root, &after_python) {
+                            Ok(child) => {
+                                room = Some(child);
+                                waiting = Some((Instant::now(), Instant::now()));
+                            }
+                            Err(error) => {
+                                eprintln!("tsar-frame: {error}");
+                                open_page(&webview_slot, &after_url);
+                            }
+                        }
+                    } else {
+                        open_page(&webview_slot, &after_url);
+                    }
+                }
+                let ready = waiting.filter(|(_, probe)| Instant::now() >= *probe);
+                if let Some((started, _)) = ready {
+                    if url_answers(&after_url) || started.elapsed() > Duration::from_secs(30) {
+                        open_page(&webview_slot, &after_url);
+                        waiting = None;
+                    } else {
+                        waiting = Some((started, Instant::now() + Duration::from_secs(1)));
+                    }
+                }
                 while let Ok(event) = menu_events.try_recv() {
                     if event.id == show_id {
                         raise(&window);
