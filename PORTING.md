@@ -539,7 +539,13 @@ Ordered by what a person would hit first:
    `update`/`inventory` are ported. See "The push broker and client after a reboot".
 5. **Chrome/layout integration.** `room/layout.py` drives a Chrome app window on
    Windows. The Rust shell replaces that surface.
-6. **Test suite.** The whole suite runs on macOS with a scratch registry: 9606
+6. **The cockpit terminal on macOS.** The terminal routes require a frame-owned peer
+   (`room/peer.py`, WebView2 process ancestry on Windows). There is no macOS
+   equivalent yet, so the gate refuses and the terminal is unavailable. Do not
+   remove the gate to enable it: without the peer proof any local process could
+   fetch the terminal page and its token from `localhost`. A macOS port needs a
+   responsible-process check for the WebKit content process.
+7. **Test suite.** The whole suite runs on macOS with a scratch registry: 9606
    tests, 0 failures, 0 errors, 188 skipped (measured 12-10). The skips are the
    Windows-subject modules (the walk job, the launcher exe, pywin32 names) and
    platform-specific fixtures. Run
