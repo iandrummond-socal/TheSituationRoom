@@ -105,6 +105,59 @@ class Status(Base):
         self.assertFalse(out["loaded"])
 
 
+class Home(unittest.TestCase):
+    """home() must not depend on a Windows-only variable: macOS has no LOCALAPPDATA unless room.userdirs set it."""
+
+    def without_localappdata(self):
+        environment = mock.patch.dict(os.environ, {}, clear=False)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("LOCALAPPDATA", None)
+
+    def test_macos_falls_back_to_application_support(self):
+        self.without_localappdata()
+        with mock.patch.object(launchd.sys, "platform", "darwin"):
+            self.assertEqual(launchd.home(), pathlib.Path.home() / "Library" / "Application Support" / "TSaR")
+
+    def test_a_platform_with_no_data_directory_and_no_localappdata_refuses(self):
+        self.without_localappdata()
+        with mock.patch.object(launchd.sys, "platform", "linux"):
+            with self.assertRaisesRegex(launchd.LaunchdError, "LOCALAPPDATA is not set"):
+                launchd.home()
+
+
+class PushAgents(Base):
+    """The push broker and client are two more login agents of this same helper."""
+
+    def test_both_agents_are_separate_jobs_with_their_own_logs(self):
+        broker = launchd.document("/py/python3", "/repo", agent=launchd.PUSH_BROKER)
+        client = launchd.document("/py/python3", "/repo", agent=launchd.PUSH_CLIENT)
+        self.assertEqual(broker["Label"], "com.tsar.push-broker")
+        self.assertEqual(client["Label"], "com.tsar.push-client")
+        self.assertEqual(broker["ProgramArguments"], ["/py/python3", "-m", "pushbroker.service", "run", "broker"])
+        self.assertEqual(client["ProgramArguments"], ["/py/python3", "-m", "pushbroker.service", "run", "client"])
+        self.assertTrue(broker["StandardOutPath"].endswith("push-broker.log"))
+        self.assertTrue(client["StandardOutPath"].endswith("push-client.log"))
+        self.assertIn(launchd.MARKER, broker["Comment"])
+
+    def test_paths_and_control_use_the_agents_own_label(self):
+        self.assertTrue(str(launchd.plist_path(launchd.PUSH_CLIENT)).endswith("com.tsar.push-client.plist"))
+        calls = []
+
+        def run(argv, **k):
+            calls.append(argv)
+            return Done(0)
+
+        self.assertEqual(launchd.start(launchd.PUSH_BROKER, run=run, path=self.path), "started")
+        self.assertEqual(calls[-1], ["launchctl", "kickstart", "-k", f"{launchd.domain()}/com.tsar.push-broker"])
+        self.assertEqual(launchd.stop(launchd.PUSH_BROKER, run=run), "stopped")
+        self.assertEqual(calls[-1], ["launchctl", "bootout", f"{launchd.domain()}/com.tsar.push-broker"])
+
+    def test_stopping_an_agent_that_is_not_loaded_is_not_an_error(self):
+        out = launchd.stop(launchd.PUSH_CLIENT, run=lambda *a, **k: Done(113, stderr="No such process"))
+        self.assertEqual(out, "not loaded")
+
+
 class Uninstall(Base):
     def test_it_bootouts_and_removes_ours(self):
         self.writes(self.path)

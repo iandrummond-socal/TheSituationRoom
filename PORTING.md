@@ -282,6 +282,23 @@ The plist carries only the profile's own variables (`ROOM_HOME`, `ROOM_REGISTRY`
 readable file, so the daemon's whole environment — tokens included — never goes in it. A plist
 that exists without `room.launchd`'s marker is someone else's and is refused, never overwritten.
 
+### The push broker and client after a reboot
+
+The same helper runs the push pair as two more login agents. `tools/push_broker_admin.py install`
+writes `~/Library/LaunchAgents/com.tsar.push-broker.plist` and `com.tsar.push-client.plist`
+(`python -m pushbroker.service run broker|client` from the private runtime tree) and loads
+them; `start`, `stop`, `status` and `uninstall` map to `launchctl kickstart -k`, `bootout`,
+`print` and `bootout` plus the plist deletion.
+
+There are no per-service accounts on macOS as there are on Windows: both agents run as the
+logged-in user, and the client socket accepts that user's uid, which is the value
+`room_user_sid` holds. Data is under `~/Library/Application Support/TSaRPush`; the sockets are
+under `~/Library/Application Support/TSaR/machine/push`. The install tree is this user's,
+mode 0700 for directories and 0600 for files, which is the simpler POSIX form of the Windows
+DACL checks. The Windows-only operator verbs (`account`, `update`, `inventory`, `set-registry`,
+`move-registry`, `set-room-user`, `refs`) still need pywin32; the keychain-backed account
+storage and full install-tree ACL parity remain to port.
+
 ### A seat the room judges
 
 With the entry in place, the Claude chair `vali` seats through the room's own route and the
@@ -503,8 +520,9 @@ Ordered by what a person would hit first:
    Codex pane path (`codex_spawn.py`), which no seat uses.
 3. **Notifications.** The Windows toast path (`frame/toasts.py`) needs a macOS
    replacement (UserNotifications via the Rust shell, or `osascript`).
-4. **Push broker.** `pushbroker/ipc.py` uses pywin32 named pipes and Windows
-   credentials. It needs a Unix socket and the macOS keychain.
+4. **Push broker.** The IPC transport (Unix sockets) and the launchd service install are
+   ported; the admin tool's SID-shaped operator commands and the keychain-backed account
+   storage are not. See "The push broker and client after a reboot".
 5. **Chrome/layout integration.** `room/layout.py` drives a Chrome app window on
    Windows. The Rust shell replaces that surface.
 6. **Test suite.** The whole suite runs on macOS with a scratch registry: 9610

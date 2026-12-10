@@ -15,14 +15,36 @@ import socket
 import sqlite3
 import stat
 import subprocess
+import sys
 import tempfile
 import traceback
 
 from pushbroker import git as brokergit, grants, ipc, policy, service, telegram
 
 
+RUN = subprocess.run          # launchctl runner; tests replace it
+
+
+def _windows_service():
+    """Whether the Windows service machinery is what this process has: the platform, or the win32
+    modules a test supplied. macOS uses launchd, so the same functions serve both."""
+    return os.name == "nt" or "win32serviceutil" in sys.modules
+
+
+def _launchd():
+    from room import launchd
+    return launchd
+
+
+def _agents():
+    launchd = _launchd()
+    return (launchd.PUSH_BROKER, launchd.PUSH_CLIENT)
+
+
 def elevated():
-    if os.name != "nt" or not ctypes.windll.shell32.IsUserAnAdmin():
+    if os.name != "nt":
+        return                        # a per-user launchd agent needs no elevation
+    if not ctypes.windll.shell32.IsUserAnAdmin():
         raise policy.Refused("push provisioning requires an elevated Windows administrator")
 
 
@@ -56,6 +78,8 @@ def _protected_targets(paths):
 
 def install(runtime, git_path, ssh_path, room_user, registry):
     elevated()
+    if not _windows_service():
+        return _install_posix(runtime, git_path, ssh_path, room_user, registry)
     import win32api
     import win32con
     import win32security
@@ -114,6 +138,71 @@ def install(runtime, git_path, ssh_path, room_user, registry):
               room_user_sid=room_user_sid, registry=registry))
         tree.grant_code_read((service.ROOT, runtime),
             (ipc.sid("NT SERVICE\\TSaRPushBroker"), ipc.sid("NT SERVICE\\TSaRPushClient")))
+
+
+def _install_posix(runtime, git_path, ssh_path, room_user, registry):
+    """The macOS install: a private runtime tree, both configs, and the two launchd agents loaded.
+
+    There are no per-service accounts here: both agents run as the logged-in user, so that user is the
+    room user the client socket accepts. The Windows DACL work has a simpler POSIX analogue: the tree is
+    this user's, mode 0700/0600, which ipc.require_protected and require_admin_code accept.
+    """
+    import pwd
+    launchd = _launchd()
+    runtime = pathlib.Path(runtime)
+    if runtime != service.ROOT / "app" or runtime.exists():
+        raise policy.Refused("installation needs a new absolute machine runtime directory")
+    if str(runtime).lower().startswith(str(pathlib.Path(__file__).resolve().parents[1]).lower()):
+        raise policy.Refused("service runtime must be outside the development checkout")
+    try:
+        registry = pathlib.Path(registry)
+        if not registry.is_absolute():
+            raise ValueError("relative registry")
+        grants.parse_registry(registry.read_bytes())
+        registry = str(registry)
+        executables = []
+        for value in (git_path, ssh_path):
+            executable = pathlib.Path(value)
+            if not executable.is_absolute():
+                raise ValueError("relative executable")
+            executable = executable.resolve(strict=True)
+            if not executable.is_file():
+                raise ValueError("executable is not a file")
+            executables.append(str(executable))
+        git_path, ssh_path = executables
+        entry = pwd.getpwuid(int(room_user)) if str(room_user).isdigit() else pwd.getpwnam(room_user)
+        room_user_sid = str(entry.pw_uid)
+    except policy.Refused:
+        raise
+    except Exception:
+        raise policy.Refused("installation user or Git/SSH paths unavailable; no setup performed") from None
+    if room_user_sid != str(os.getuid()):
+        raise policy.Refused("the push agents run as the logged-in user; the room user must be that account")
+    source = pathlib.Path(__file__).resolve().parents[1] / "pushbroker"
+    service.ROOT.mkdir(parents=True, exist_ok=True)
+    os.chmod(service.ROOT, 0o700)
+    for kind in ("broker", "client"):
+        (service.ROOT / kind).mkdir(exist_ok=True)
+        os.chmod(service.ROOT / kind, 0o700)
+    runtime.mkdir(parents=True)
+    os.chmod(runtime, 0o700)
+    shutil.copytree(source, runtime / "pushbroker", ignore=shutil.ignore_patterns("__pycache__"))
+    os.chmod(runtime / "pushbroker", 0o700)
+    for path in (runtime / "pushbroker").iterdir():
+        if path.is_file():
+            os.chmod(path, 0o600)
+    credential = secrets.token_hex(32)
+    write(service.ROOT / "broker" / "config.json", dict(machine=socket.gethostname(), git=git_path,
+          ssh=ssh_path, registry=registry, accounts={}, telegram={"token": "", "user_id": 0},
+          clients={"machine_client": {"credential": credential}}))
+    write(service.ROOT / "client" / "config.json", dict(client_id="machine_client", credential=credential,
+          room_user_sid=room_user_sid, registry=registry))
+    for kind in ("broker", "client"):
+        os.chmod(service.ROOT / kind / "config.json", 0o600)
+    environment = {"TSAR_PUSH_ROOT": str(service.ROOT)}
+    for agent in _agents():
+        launchd.install(sys.executable, runtime, env=environment, agent=agent, run=RUN)
+    print(f"Push agents installed for the room user {entry.pw_name} ({room_user_sid}) and loaded.")
 
 
 def reset_room(room_id):
@@ -391,6 +480,16 @@ def migrate(account_id, owner):
 
 def revoke():
     elevated()
+    if not _windows_service():
+        launchd = _launchd()
+        for agent in _agents():
+            launchd.stop(agent, run=RUN)
+        for agent in _agents():
+            if launchd.status(run=RUN, agent=agent)["loaded"]:
+                raise policy.Refused(agent.label + " is still loaded; explicit operator recovery required")
+        print("Push agents stopped; every grant ended with them (authority is memory only), so none can authorize "
+              "a future dispatch.")
+        return
     import winerror
     import win32service
     import win32serviceutil
@@ -412,6 +511,47 @@ def revoke():
         raise policy.Refused("revocation incomplete for " + ", ".join(name for name in names if name in failed) +
                              "; explicit operator recovery required")
     print("Push services stopped; every grant ended with them (authority is memory only), so none can authorize a future dispatch.")
+
+
+def start():
+    """Start both push services. Windows starts the SCM services; macOS kickstarts the launchd agents."""
+    elevated()
+    _start_services()
+    print("Push services started: broker then client.")
+
+
+def stop():
+    """Stop both push services and confirm it. The same work `revoke` reports, without the grant wording."""
+    elevated()
+    revoke()
+
+
+def status():
+    """Read-only: what the platform's service manager knows about both push services."""
+    elevated()
+    if not _windows_service():
+        launchd = _launchd()
+        rows = {agent.label: launchd.status(run=RUN, agent=agent) for agent in _agents()}
+        print(json.dumps(rows, indent=2, sort_keys=True))
+        return rows
+    rows, missing = _service_rows()
+    for name, state, start_type, runs_as, binary, loaded in rows:
+        print(f"{name}: {STATES.get(state, state)}, start {STARTS.get(start_type, start_type)}, runs as {runs_as}\n"
+              f"  binary {binary}\n  host class {loaded}")
+    if missing:
+        raise policy.Refused("not registered: " + ", ".join(missing) + "; a partial install needs explicit operator recovery")
+    return rows
+
+
+def uninstall():
+    """Remove both push services' registrations. macOS bootouts and deletes the two plists; data stays."""
+    elevated()
+    if _windows_service():
+        raise policy.Refused("uninstall is the launchd command; on Windows use revoke for the services")
+    launchd = _launchd()
+    out = {agent.label: launchd.uninstall(run=RUN, agent=agent) for agent in _agents()}
+    print(json.dumps(out, indent=2, sort_keys=True))
+    return out
 
 
 SERVICES = (("TSaRPushBroker", "BrokerService"), ("TSaRPushClient", "ClientService"))
@@ -525,6 +665,12 @@ def _service_sids():
 
 
 def _stopped():
+    if not _windows_service():
+        launchd = _launchd()
+        for agent in _agents():
+            if launchd.status(run=RUN, agent=agent)["loaded"]:
+                raise policy.Refused(agent.label + " is not stopped; stop both agents and confirm first")
+        return
     import win32service
     import win32serviceutil
     for name, _ in SERVICES:
@@ -915,6 +1061,12 @@ def _require_carried(old, new, after_stop=False):
 
 def _running():
     """Both services RUNNING, or a refusal naming the one that is not: a deliberate stop is never undone by the start at the end."""
+    if not _windows_service():
+        launchd = _launchd()
+        for agent in _agents():
+            if not launchd.status(run=RUN, agent=agent)["loaded"]:
+                raise policy.Refused(agent.label + " is not RUNNING; a deliberate stop is never undone; nothing changed")
+        return
     import win32service
     import win32serviceutil
     for name, _ in SERVICES:
@@ -928,6 +1080,17 @@ def _running():
 
 def _start_services():
     """Start broker then client and wait for RUNNING; a service that does not get there refuses, naming it."""
+    if not _windows_service():
+        launchd = _launchd()
+        failed = []
+        for agent in _agents():
+            try:
+                launchd.start(agent, run=RUN)
+            except launchd.LaunchdError:
+                failed.append(agent.label)
+        if failed:
+            raise policy.Refused("did not start: " + ", ".join(failed) + "; explicit operator recovery required")
+        return
     import win32service
     import win32serviceutil
     failed = []
@@ -1113,6 +1276,10 @@ def main():
     refs_args.add_argument("--ref", action="append", default=[])
     refs_args.add_argument("--clear", action="store_true")
     commands.add_parser("revoke")
+    commands.add_parser("start")
+    commands.add_parser("stop")
+    commands.add_parser("status")
+    commands.add_parser("uninstall")
     args = vars(parser.parse_args())
     op = args.pop("op")
     if op == "install":

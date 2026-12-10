@@ -7,6 +7,7 @@ import os
 import pathlib
 import secrets
 import re
+import sys
 import threading
 import time
 import queue
@@ -15,7 +16,15 @@ from . import git, grants, ipc, policy, store, telegram
 from .policy import Refused
 
 
-ROOT = pathlib.Path(os.environ.get("ProgramData", "C:/ProgramData")) / "TSaRPush"
+if os.name == "nt":
+    ROOT = pathlib.Path(os.environ.get("ProgramData", "C:/ProgramData")) / "TSaRPush"
+else:
+    # The push services' data root on POSIX: the per-user application data directory, TSaRPush beside the
+    # room's TSaR. TSAR_PUSH_ROOT overrides it for a scratch profile or a test.
+    _BASE = (pathlib.Path.home() / "Library" / "Application Support" if sys.platform == "darwin"
+             else pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local" / "share"))
+    ROOT = pathlib.Path(os.environ.get("TSAR_PUSH_ROOT") or (_BASE / "TSaRPush"))
+
 # The Steward is the product's own client, not a registry room: it may enrol for the accounts read only (it has no registry row, so grants still refuse its pushes).
 # A literal because the installed broker package is copied alone and cannot import room.*; a test pins it equal to room.service.ID.
 STEWARD = "steward"
@@ -427,7 +436,11 @@ class BrokerRuntime:
                              (self.sweeper, "broker-grant-sweeper")):
             threading.Thread(target=target, daemon=True, name=name).start()
         peer = ipc.sid("NT SERVICE\\TSaRPushClient")
-        _, _, _, pipes, _, types = ipc.windows()
+        if os.name == "nt":
+            _, _, _, pipes, _, types = ipc.windows()
+            errors = (Refused, types.error)
+        else:
+            errors = (Refused, OSError)
         while not self.stop.is_set():
             handle = ipc.pipe_server(ipc.BROKER_PIPE, peer)
             try:
@@ -456,7 +469,7 @@ class BrokerRuntime:
                             reply = {"error": str(error)}
                     reply_deadline = message.get("deadline", time.monotonic() + 10) if isinstance(message, dict) else time.monotonic() + 10
                     ipc.send(handle, reply, deadline=reply_deadline)
-            except (Refused, types.error):
+            except errors:
                 self.error = "protected client disconnected or refused"
             finally:
                 ipc.close(handle)
@@ -564,7 +577,12 @@ class ClientRuntime:
         return reply["result"]
 
     def serve(self):
-        _, _, _, pipes, _, types = ipc.windows()
+        errors = (Refused,)
+        if os.name == "nt":
+            _, _, _, pipes, _, types = ipc.windows()
+            errors = (Refused, types.error)
+        else:
+            errors = (Refused, OSError)
         while not self.stop.is_set():
             handle = ipc.pipe_server(ipc.CLIENT_PIPE, self.cfg["room_user_sid"])
             try:
@@ -582,7 +600,7 @@ class ClientRuntime:
                     if isinstance(error, PreForward):
                         reply["unforwarded"] = True
                     ipc.send(handle, reply, deadline=reply_deadline)
-            except (Refused, types.error):
+            except errors:
                 if self.broker is not None:
                     ipc.close(self.broker)
                     self.broker = None
@@ -658,9 +676,57 @@ def service_classes():
     return BrokerService, ClientService
 
 
+def run(kind, stop=None):
+    """POSIX entry: serve one push service in the foreground as this user; launchd keeps it alive.
+
+    The Windows SCM host is service_classes(). launchd runs a plain program, so this repeats the same
+    startup checks SvcDoRun makes (identity, protected stores, installed code, config) and serves until
+    SIGTERM. It is not used on Windows.
+    """
+    if os.name == "nt":
+        raise SystemExit("the POSIX runner is for launchd; Windows uses pushbroker.host")
+    if kind not in ("broker", "client"):
+        raise SystemExit("usage: python -m pushbroker.service run broker|client")
+    if stop is None:
+        stop = threading.Event()
+        import signal
+        if threading.current_thread() is threading.main_thread():
+            for signum in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(signum, lambda *_: stop.set())
+    root = ROOT / kind
+    expected = ipc.sid("NT SERVICE\\TSaRPush" + kind.title())     # the uid on POSIX
+    if ipc.current_sid() != expected:
+        raise Refused("push service not running under its protected identity")
+    ipc.require_protected(root, [expected])
+    ipc.require_protected(root / "config.json", [expected])
+    runtime = pathlib.Path(__file__).resolve().parent
+    for path in (ROOT, runtime, pathlib.Path(__file__)):
+        ipc.require_admin_code(path)
+    cfg = policy.load(root / "config.json")
+    registry = cfg.get("registry") if isinstance(cfg, dict) else None
+    if not isinstance(registry, str) or not pathlib.Path(registry).is_absolute():
+        raise Refused("installed room registry path not absolute")
+    runtime_object = BrokerRuntime(cfg, root, stop) if kind == "broker" else ClientRuntime(cfg, stop)
+    try:
+        runtime_object.serve()
+    finally:
+        if isinstance(runtime_object, BrokerRuntime):
+            runtime_object.grants.stop()
+        elif runtime_object.broker is not None:
+            ipc.close(runtime_object.broker)
+            runtime_object.broker = None
+
+
 if os.name == "nt":
     # SCM resolves module attributes only in a provisioned runtime with its dependency.
     try:
         BrokerService, ClientService = service_classes()
     except ImportError:
         pass
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["run"] and len(sys.argv) == 3:
+        run(sys.argv[2])
+    else:
+        raise SystemExit("usage: python -m pushbroker.service run broker|client")

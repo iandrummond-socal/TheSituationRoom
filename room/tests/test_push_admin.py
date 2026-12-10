@@ -5,8 +5,10 @@ import io
 import json
 import os
 import pathlib
+import plistlib
 import re
 import sqlite3
+import stat
 import sys
 import tempfile
 import types
@@ -2324,6 +2326,101 @@ class EnrollBranches(unittest.TestCase):
             with self.subTest(argv=argv), patch.object(sys, "argv", argv), patch.object(admin, "refs") as command:
                 admin.main()
             self.assertEqual(command.call_args.kwargs, kwargs)
+
+
+class PosixServiceInstall(unittest.TestCase):
+    """The macOS install and lifecycle: two launchd agents, a private runtime tree, launchctl injected."""
+
+    class Done:
+        def __init__(self, returncode=0, stdout="", stderr=""):
+            self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = pathlib.Path(self.tmp.name)
+        self.root = self.dir / "TSaRPush"
+        self.runtime = self.root / "app"
+        self.app = self.dir / "Application Support" / "TSaR"
+        self.git, self.ssh = self.dir / "git", self.dir / "ssh"
+        self.git.touch()
+        self.ssh.touch()
+        self.registry = self.dir / "rooms.json"
+        self.registry.write_text(json.dumps({"version": 1, "rooms": {
+            "r1": {"id": "r1", "project_dir": str(self.dir)}}}), encoding="utf-8")
+        self.loaded = {}
+        self.calls = []
+        self.addCleanup(patch.stopall)
+        patch.object(admin, "elevated").start()
+        patch.object(service, "ROOT", self.root).start()
+        patch.object(admin, "RUN", side_effect=self.launchctl).start()
+        from room import launchd
+        self.launchd = launchd
+        patch.object(launchd, "home", return_value=self.app).start()
+        patch.object(launchd, "plist_path", side_effect=lambda agent: self.dir / (agent.label + ".plist")).start()
+        output = contextlib.redirect_stdout(io.StringIO())
+        output.__enter__()
+        self.addCleanup(output.__exit__, None, None, None)
+
+    def launchctl(self, argv, **kwargs):
+        self.calls.append(argv)
+        if argv[1] == "print":
+            label = argv[2].rsplit("/", 1)[-1]
+            return self.Done(0 if self.loaded.get(label) else 113, stderr="could not find service")
+        label = argv[-1].rsplit("/", 1)[-1]
+        if argv[1] == "bootstrap":
+            label = pathlib.Path(argv[-1]).stem
+            self.loaded[label] = True
+        elif argv[1] == "kickstart":
+            self.loaded[label] = True
+        elif argv[1] == "bootout":
+            self.loaded[label] = False
+        return self.Done(0)
+
+    def install(self):
+        admin.install(str(self.runtime), str(self.git), str(self.ssh), str(os.getuid()), str(self.registry))
+
+    def test_install_writes_a_private_tree_both_configs_and_loads_two_agents(self):
+        self.install()
+        for label in ("com.tsar.push-broker", "com.tsar.push-client"):
+            plist = self.dir / (label + ".plist")
+            self.assertTrue(plist.exists())
+            data = plistlib.loads(plist.read_bytes())
+            self.assertEqual(data["Label"], label)
+            self.assertEqual(data["EnvironmentVariables"]["TSAR_PUSH_ROOT"], str(self.root))
+            self.assertTrue(self.loaded[label])
+        broker = json.loads((self.root / "broker" / "config.json").read_text(encoding="utf-8"))
+        client = json.loads((self.root / "client" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(client["room_user_sid"], str(os.getuid()))
+        self.assertEqual(broker["registry"], str(self.registry))
+        self.assertEqual(broker["clients"]["machine_client"]["credential"], client["credential"])
+        self.assertEqual(stat.S_IMODE((self.root / "client" / "config.json").stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o700)
+        self.assertTrue((self.runtime / "pushbroker" / "service.py").exists())
+
+    def test_start_stop_status_and_uninstall_use_the_agents_labels(self):
+        self.install()
+        rows = admin.status()
+        self.assertEqual(set(rows), {"com.tsar.push-broker", "com.tsar.push-client"})
+        self.assertTrue(all(row["loaded"] for row in rows.values()))
+        admin.stop()
+        self.assertFalse(any(self.loaded.values()))
+        admin.start()
+        self.assertTrue(all(self.loaded.values()))
+        admin.uninstall()
+        for label in ("com.tsar.push-broker", "com.tsar.push-client"):
+            self.assertFalse((self.dir / (label + ".plist")).exists())
+
+    def test_a_room_user_that_is_not_the_logged_in_user_refuses_before_any_write(self):
+        other = 1 if os.getuid() != 1 else 2
+        with self.assertRaisesRegex(policy.Refused, "logged-in user"):
+            admin.install(str(self.runtime), str(self.git), str(self.ssh), str(other), str(self.registry))
+        self.assertFalse(self.root.exists())
+
+    def test_stopped_names_a_loaded_agent(self):
+        self.loaded["com.tsar.push-client"] = True
+        with self.assertRaisesRegex(policy.Refused, "com.tsar.push-client is not stopped"):
+            admin._stopped()
 
 
 if __name__ == "__main__":
