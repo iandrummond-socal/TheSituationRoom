@@ -61,7 +61,8 @@ class InstallBoundary(unittest.TestCase):
                 installer = Mock()
                 modules = {"win32api": Mock(), "win32con": native.con, "win32security": native.security,
                     "win32service": Mock(), "win32serviceutil": types.SimpleNamespace(InstallService=installer)}
-                with patch.object(admin, "elevated"), patch.object(service, "ROOT", root), \
+                with patch.object(admin, "elevated"), patch.object(admin, "WINDOWS", True), \
+                     patch.object(service, "ROOT", root), \
                      patch.dict(sys.modules, modules), patch.object(ipc, "windows", return_value=native.api), \
                      patch.object(ipc, "sid", return_value="S-1-5-80-3"), \
                      patch.object(ipc.os.path, "lexists", return_value=fault == "existing"), \
@@ -132,7 +133,8 @@ class InstallBoundary(unittest.TestCase):
                 self.assertTrue(all(handle.Close.call_count == 0 for handle in native.handles))
                 configs[path.parent.name] = body
                 effects.append("config")
-            with patch.object(admin, "elevated"), patch.object(service, "ROOT", root), \
+            with patch.object(admin, "elevated"), patch.object(admin, "WINDOWS", True), \
+                 patch.object(service, "ROOT", root), \
                  patch.dict(sys.modules, modules), patch.object(ipc, "windows", return_value=native.api), \
                  patch.object(ipc, "sid", side_effect=lambda account: "S-1-5-80-" +
                      ("1" if account.endswith("Broker") else "2" if account.endswith("Client") else "3")), \

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import pathlib
+import plistlib
 import re
 import secrets
 import shutil
@@ -28,23 +29,17 @@ from pushbroker import git as brokergit, grants, ipc, keychain, policy, service,
 
 
 RUN = subprocess.run          # launchctl runner; tests replace it
+WINDOWS = os.name == "nt"     # the native service model; a test that simulates Windows patches this
 
 
 def _windows_service():
-    """Whether the Windows service machinery is what this process has: the platform, or the win32
-    modules a test supplied. macOS uses launchd, so the same functions serve both."""
-    return os.name == "nt" or "win32serviceutil" in sys.modules
+    """Whether the Windows service machinery is under test or native. macOS uses launchd for the same functions."""
+    return WINDOWS
 
 
 def _windows_acl():
-    """Whether the next ACL check is Windows: the platform, or the ipc.windows seam a test supplied."""
-    if os.name == "nt":
-        return True
-    try:
-        ipc.windows()
-    except policy.Refused:
-        return False
-    return True
+    """Whether the ACL checks are Windows. macOS uses POSIX ownership and mode."""
+    return WINDOWS
 
 
 def _private_path(path, *, directory=False, key=False):
@@ -201,8 +196,6 @@ def _install_posix(runtime, git_path, ssh_path, room_user, registry):
         git_path, ssh_path = executables
         entry = pwd.getpwuid(int(room_user)) if str(room_user).isdigit() else pwd.getpwnam(room_user)
         room_user_sid = str(entry.pw_uid)
-    except policy.Refused:
-        raise
     except Exception:
         raise policy.Refused("installation user or Git/SSH paths unavailable; no setup performed") from None
     if room_user_sid != str(os.getuid()):
@@ -746,7 +739,27 @@ def _stopped():
 
 def _registrations():
     """Read only, per service: start type, start name, binary, DACL and the class its host loads. Refuses a registration that
-    is not the one the install action made (auto start, its own virtual account, host.py of this runtime)."""
+    is not the one the install action made (auto start, its own virtual account, host.py of this runtime).
+
+    On macOS it is the stable shape of the launchd plist (ours, its label and program), not the loaded state: an
+    update stops the agents in between its two reads, so runtime state would differ for the wrong reason."""
+    if not _windows_acl():
+        launchd = _launchd()
+        out = {}
+        for agent in _agents():
+            path = launchd.plist_path(agent)
+            if not (path.exists() and launchd.ours(path)):
+                raise policy.Refused(agent.label + " is not installed; run install first")
+            try:
+                data = plistlib.loads(path.read_bytes())
+            except (OSError, ValueError, plistlib.InvalidFileException):
+                raise policy.Refused(agent.label + " plist unreadable; run install again") from None
+            program = data.get("ProgramArguments")
+            if (data.get("Label") != agent.label or not isinstance(program, list)
+                    or tuple(program[1:]) != agent.argv):
+                raise policy.Refused(agent.label + " plist is not the installed one")
+            out[agent.label] = (data.get("Label"), tuple(program))
+        return out
     import win32api
     import win32con
     import win32security
@@ -789,6 +802,13 @@ def _fingerprint():
 def _check_code(path, service_sids, directory):
     """One code path of the runtime: plain, admin-owned, writable by administrators only, readable by exactly the two
     services (their read grant present), and no hard-linked file."""
+    if not _windows_acl():
+        try:
+            _private_path(path, directory=directory)
+        except Exception as error:
+            raise policy.Refused("installed code path is a link, the wrong kind, hard-linked or not private"
+                                 + _failure_site(error)) from None
+        return
     _, con, files, _, security, _ = ipc.windows()
     handle = files.CreateFile(str(path), ipc.FILE_READ_ATTRIBUTES | con.READ_CONTROL,
         con.FILE_SHARE_READ | con.FILE_SHARE_WRITE, None, con.OPEN_EXISTING,
@@ -823,8 +843,9 @@ def _validate_app(app, source, service_sids, loader=False):
 
 
 def update(commit, apply=False, repo=None):
-    """Refresh C:\\ProgramData\\TSaRPush\\app from an exact landed commit. Report only unless `apply`. Never starts or stops
-    a service, never touches a config, key, pin or enrollment, never runs the install action.
+    """Refresh the push runtime's app tree (ProgramData on Windows, Application Support on macOS) from an exact landed
+    commit. Report only unless `apply`. Never starts or stops a service, never touches a config, key, pin or enrollment,
+    never runs the install action.
 
     `repo` is the checkout to read commit objects from, as DATA (git cat-file/ls-tree/rev-parse, never a file execution):
     this file's own location by default, or an explicit path for a caller whose own `__file__` is not the checkout (the
@@ -870,12 +891,24 @@ def update(commit, apply=False, repo=None):
     state = ["nothing changed"]
     try:
         state[0] = "app untouched; app.new may exist and is left for operator recovery"
-        with contextlib.closing(ipc.InstallTree.adopt(service.ROOT, sids)) as tree:
-            tree.create(new)
-            tree.create(new / "pushbroker")
-            tree.grant_code_read((new, new / "pushbroker"), sids)   # create() leaves both admin-only; grant before any file
+        if _windows_acl():
+            with contextlib.closing(ipc.InstallTree.adopt(service.ROOT, sids)) as tree:
+                tree.create(new)
+                tree.create(new / "pushbroker")
+                tree.grant_code_read((new, new / "pushbroker"), sids)   # create() leaves both admin-only; grant before any file
+                for name, data in sorted(source.items()):
+                    with (new / "pushbroker" / name).open("xb") as output:
+                        output.write(data)
+                        output.flush()
+                        os.fsync(output.fileno())
+        else:
+            new.mkdir()
+            os.chmod(new, 0o700)
+            (new / "pushbroker").mkdir()
+            os.chmod(new / "pushbroker", 0o700)
             for name, data in sorted(source.items()):
-                with (new / "pushbroker" / name).open("xb") as output:
+                descriptor = os.open(new / "pushbroker" / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(descriptor, "wb") as output:
                     output.write(data)
                     output.flush()
                     os.fsync(output.fileno())
@@ -902,8 +935,8 @@ def update(commit, apply=False, repo=None):
         raise policy.Refused(f"{error}; {state[0]}; explicit operator recovery required") from None
     except Exception as error:
         raise policy.Refused(f"update failed{_failure_site(error)}; {state[0]}; explicit operator recovery required") from None
-    print(f"Updated app to {commit}; the prior tree is kept at app.old. Services remain STOPPED: start both, then packet Step 5 "
-          "and a real push receipt. An update is not a push.")
+    print(f"Updated app to {commit}; the prior tree is kept at app.old. Services remain STOPPED: start both, then "
+          "make a real push and check its receipt. An update is not a push.")
 
 
 def _service_rows():
@@ -991,18 +1024,29 @@ def _room_user_report(account):
 
 
 def inventory(commit, room_user=None):
-    """Read only: what is installed, in one elevated run. No secret and nothing from inside broker\\ or client\\ but its shape.
+    """Read only: what is installed, in one elevated run. No secret and nothing from inside broker/ or client/ but its shape.
     A partial or mismatched install stops here for recovery; the installed commit is `update` in report-only mode."""
     elevated()
     if room_user is not None:
         _room_user_report(room_user)
-    rows, missing = _service_rows()
-    print("Services:")
-    for name, state, start, runs_as, binary, loaded in rows:
-        print(f"  {name}: {STATES.get(state, state)}, start {STARTS.get(start, start)}, runs as {runs_as}\n"
-              f"    binary {binary}\n    host class {loaded}")
-    if missing:
-        raise policy.Refused("not registered: " + ", ".join(missing) + "; a partial install needs explicit operator recovery")
+    if _windows_service():
+        rows, missing = _service_rows()
+        print("Services:")
+        for name, state, start, runs_as, binary, loaded in rows:
+            print(f"  {name}: {STATES.get(state, state)}, start {STARTS.get(start, start)}, runs as {runs_as}\n"
+                  f"    binary {binary}\n    host class {loaded}")
+        if missing:
+            raise policy.Refused("not registered: " + ", ".join(missing) + "; a partial install needs explicit operator recovery")
+    else:
+        launchd = _launchd()
+        print("Agents:")
+        rows = {agent.label: launchd.status(run=RUN, agent=agent) for agent in _agents()}
+        for label, state in rows.items():
+            print(f"  {label}: {'loaded' if state['loaded'] else 'stopped'}, plist installed {state['installed']}"
+                  + (f", {state['detail']}" if state["detail"] else ""))
+        missing = [label for label, state in rows.items() if not state["installed"]]
+        if missing:
+            raise policy.Refused("not installed: " + ", ".join(missing) + "; a partial install needs explicit operator recovery")
     _registrations()
     print("Registrations match the installed shape.")
     print("Config shape:")

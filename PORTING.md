@@ -297,8 +297,9 @@ under `~/Library/Application Support/TSaR/machine/push`. The install tree is thi
 mode 0700 for directories and 0600 for files, which is the simpler POSIX form of the Windows
 DACL checks. The account and operator verbs (`account`, `bot`, `migrate`, `reset-room`, `set-registry`,
 `move-registry`, `set-room-user`, `refs`) now work on macOS too: file owner and mode
-(0700/0600) stand in for the Windows DACL handles. `update` and `inventory` remain
-Windows-only, because they check an installed app tree and SCM registrations.
+(0700/0600) stand in for the Windows DACL handles. `update` and `inventory` work there
+too: the app tree is a private tree swapped in by rename (with the prior tree kept), and
+the registration check reads the stable shape of the launchd plists rather than the SCM.
 
 Secrets at rest: on macOS the machine-client bearer credential and the Telegram bot token
 are not written into the JSON configs. `pushbroker.keychain` stores them in the login
@@ -533,8 +534,8 @@ Ordered by what a person would hit first:
 3. **Notifications.** The Windows toast path (`frame/toasts.py`) needs a macOS
    replacement (UserNotifications via the Rust shell, or `osascript`).
 4. **Push broker.** The IPC transport (Unix sockets), the launchd service install, the
-   account/operator commands and Keychain-backed secret storage are ported; the app-tree
-   `update` and `inventory` are not. See "The push broker and client after a reboot".
+   account/operator commands, Keychain-backed secret storage and the app-tree
+   `update`/`inventory` are ported. See "The push broker and client after a reboot".
 5. **Chrome/layout integration.** `room/layout.py` drives a Chrome app window on
    Windows. The Rust shell replaces that surface.
 6. **Test suite.** The whole suite runs on macOS with a scratch registry: 9610

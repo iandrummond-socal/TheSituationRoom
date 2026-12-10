@@ -47,6 +47,7 @@ class ResetRoom(unittest.TestCase):
         """)
         db.commit()
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         patch.object(service, "ROOT", self.machine).start()
         patch.object(admin, "elevated").start()
         self.stopped = patch.object(admin, "_stopped").start()
@@ -144,6 +145,7 @@ class AccountPublication(unittest.TestCase):
         self.cfg = {"ssh": str(self.root / "ssh.exe"), "accounts": {}}
         self.events = []
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         patch.object(service, "ROOT", self.root).start()
         patch.object(admin, "elevated").start()
         patch.object(policy, "load", return_value=self.cfg).start()
@@ -314,6 +316,7 @@ class InstallPreflight(unittest.TestCase):
                                  encoding="utf-8")
         self.events = []
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         patch.object(service, "ROOT", self.machine).start()
         patch.object(admin, "elevated").start()
         security = Mock(DACL_SECURITY_INFORMATION=4)
@@ -508,6 +511,7 @@ class KeyMetadata(unittest.TestCase):
         self.files = types.SimpleNamespace(CreateFile=Mock(return_value=self.handle),
             GetFileInformationByHandle=Mock(side_effect=lambda *a: tuple(self.info)))
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         patch.object(ipc, "windows", return_value=(Mock(), self.con, self.files, Mock(), self.security, Mock())).start()
         patch.object(ipc, "current_sid", return_value=self.initial_owner).start()
         self.final = patch.object(ipc, "_final", side_effect=lambda h: str(self.key)).start()
@@ -787,6 +791,7 @@ class RevokeEffects(unittest.TestCase):
     def setUp(self):
         self.utility = types.SimpleNamespace(StopService=Mock(), WaitForServiceStatus=Mock())
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         patch.dict(sys.modules, {"win32serviceutil": self.utility,
             "win32service": types.SimpleNamespace(SERVICE_STOPPED=1),
             "winerror": types.SimpleNamespace(ERROR_SERVICE_NOT_ACTIVE=1062,
@@ -1003,6 +1008,7 @@ class UpdateFlow(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         base = pathlib.Path(self.tmp.name)
         self.root, self.events, self.out = base / "TSaRPush", [], io.StringIO()
         self.git = base / "git.exe"
@@ -1271,8 +1277,8 @@ class UpdateFlow(unittest.TestCase):
 class ServiceState(unittest.TestCase):
     def check(self, states):
         utility = types.SimpleNamespace(QueryServiceStatus=Mock(side_effect=states))
-        with patch.dict(sys.modules, {"win32serviceutil": utility,
-                                      "win32service": types.SimpleNamespace(SERVICE_STOPPED=1)}):
+        with patch.object(admin, "WINDOWS", True), patch.dict(sys.modules, {
+                "win32serviceutil": utility, "win32service": types.SimpleNamespace(SERVICE_STOPPED=1)}):
             admin._stopped()
         return utility
 
@@ -1291,6 +1297,7 @@ class BotInputFiles(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         self.dir = pathlib.Path(self.tmp.name)
         patch.object(admin, "elevated").start()
         patch.object(admin.keychain, "available", return_value=False).start()
@@ -1429,6 +1436,7 @@ class MigrateAccount(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         self.root = pathlib.Path(self.tmp.name)
         self.broker = self.root / "broker"
         self.broker.mkdir()
@@ -1545,6 +1553,7 @@ class PlainKey(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         self.key = pathlib.Path(self.tmp.name) / "nimbus.key"
         self.handle = Mock()
         self.info = [0, None, None, None, 1, 0, 0, 1, 0, 2]
@@ -1598,6 +1607,7 @@ class Inventory(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         self.root = pathlib.Path(self.tmp.name)
         for kind in ("broker", "client"):
             (self.root / kind).mkdir()
@@ -1778,7 +1788,7 @@ class Inventory(unittest.TestCase):
                 ConvertSecurityDescriptorToStringSecurityDescriptor=Mock(return_value="D:P(A;;GA;;;SY)"))
             win32api = types.SimpleNamespace(RegQueryValue=Mock(side_effect=lambda root, key: loaded or classes[key.split("\\")[-2]]))
             win32con = types.SimpleNamespace(READ_CONTROL=0x20000, HKEY_LOCAL_MACHINE=2)
-            with patch.dict(sys.modules, {"win32service": win32service, "win32security": win32security, "win32api": win32api,
+            with patch.object(admin, "WINDOWS", True), patch.dict(sys.modules, {"win32service": win32service, "win32security": win32security, "win32api": win32api,
                                           "win32con": win32con}):
                 return REAL.registrations()
 
@@ -1796,6 +1806,7 @@ class SetRegistry(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         self.root = pathlib.Path(self.tmp.name)
         self.registry = self.root / "rooms.json"
         self.registry.write_text(json.dumps(REGISTRY), encoding="utf-8")
@@ -1927,6 +1938,7 @@ class MoveRegistry(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         self.root = pathlib.Path(self.tmp.name)
         self.old, self.new = self.root / "old.json", self.root / "machine.json"
         self.rows = {"tsar": _room_row("tsar", 8801), "kestrel": _room_row("kestrel", 8802)}
@@ -2161,6 +2173,7 @@ class SetRoomUser(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         self.root = pathlib.Path(self.tmp.name)
         self.path = self.root / "client" / "config.json"
         self.path.parent.mkdir()
@@ -2251,6 +2264,7 @@ class EnrollBranches(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(patch.stopall)
+        patch.object(admin, "WINDOWS", True).start()
         self.root = pathlib.Path(self.tmp.name)
         registry = self.root / "rooms.json"
         registry.write_text(json.dumps({"version": 1, "rooms": {"r1": {"id": "r1", "project_dir": "C:\\work\\a"}}}), encoding="utf-8")
@@ -2376,7 +2390,8 @@ class PosixServiceInstall(unittest.TestCase):
         self.launchd = launchd
         patch.object(launchd, "home", return_value=self.app).start()
         patch.object(launchd, "plist_path", side_effect=lambda agent: self.dir / (agent.label + ".plist")).start()
-        output = contextlib.redirect_stdout(io.StringIO())
+        self.out = io.StringIO()
+        output = contextlib.redirect_stdout(self.out)
         output.__enter__()
         self.addCleanup(output.__exit__, None, None, None)
 
@@ -2437,6 +2452,15 @@ class PosixServiceInstall(unittest.TestCase):
         with self.assertRaisesRegex(policy.Refused, "logged-in user"):
             admin.install(str(self.runtime), str(self.git), str(self.ssh), str(other), str(self.registry))
         self.assertFalse(self.root.exists())
+
+    def test_inventory_reports_the_agents_and_asks_update_in_report_mode(self):
+        self.install()
+        with patch.object(admin, "update") as update:
+            admin.inventory("c" * 40)
+        update.assert_called_once_with("c" * 40)
+        text = self.out.getvalue()
+        self.assertIn("com.tsar.push-broker: loaded", text)
+        self.assertIn("Registrations match the installed shape.", text)
 
     def test_stopped_names_a_loaded_agent(self):
         self.loaded["com.tsar.push-client"] = True
@@ -2520,6 +2544,90 @@ class PosixAccount(unittest.TestCase):
         os.chmod(self.key, 0o600)
         with self.assertRaisesRegex(policy.Refused, "not the plain protected broker file"):
             admin._plain_key(self.broker, str(os.getuid()))
+
+
+class PosixUpdate(unittest.TestCase):
+    """The macOS update: a private app tree swapped by rename, with the launchd plist shape checked."""
+
+    COMMIT = "c" * 40
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = pathlib.Path(self.tmp.name)
+        self.root = self.dir / "TSaRPush"
+        for kind in ("broker", "client", "app"):
+            (self.root / kind).mkdir(parents=True)
+            os.chmod(self.root / kind, 0o700)
+        os.chmod(self.root, 0o700)
+        self.git, self.ssh = self.dir / "git", self.dir / "ssh"
+        for executable in (self.git, self.ssh):
+            executable.write_text("")
+            os.chmod(executable, 0o700)
+        self.registry = self.dir / "rooms.json"
+        self.registry.write_text(json.dumps({"version": 1, "rooms": {}}), encoding="utf-8")
+        for kind in ("broker", "client"):
+            path = self.root / kind / "config.json"
+            path.write_text(json.dumps({"git": str(self.git), "ssh": str(self.ssh),
+                                        "registry": str(self.registry)}), encoding="utf-8")
+            os.chmod(path, 0o600)
+        self.source = {"__init__.py": b"init", "service.py": b"one"}
+        self.write_app(self.root / "app", self.source)
+        self.addCleanup(patch.stopall)
+        patch.object(service, "ROOT", self.root).start()
+        patch.object(admin, "elevated").start()
+        patch.object(admin, "_source", return_value=self.source).start()
+        self.stopped = patch.object(admin, "_stopped").start()
+        self.registrations_patch = patch.object(admin, "_registrations", return_value={
+            "com.tsar.push-broker": ("l", ("p",)), "com.tsar.push-client": ("l", ("p",))})
+        self.registrations = self.registrations_patch.start()
+        self.out = io.StringIO()
+        context = contextlib.redirect_stdout(self.out)
+        context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+
+    def write_app(self, app, files):
+        runtime = app / "pushbroker"
+        runtime.mkdir(parents=True, exist_ok=True)
+        os.chmod(app, 0o700)
+        os.chmod(runtime, 0o700)
+        for name, data in files.items():
+            path = runtime / name
+            path.write_bytes(data)
+            os.chmod(path, 0o600)
+
+    def test_a_matching_tree_is_validated_and_writes_nothing(self):
+        admin.update(self.COMMIT)
+        self.assertIn("nothing written", self.out.getvalue())
+        self.assertFalse((self.root / "app.new").exists())
+        self.assertFalse((self.root / "app.old").exists())
+
+    def test_a_changed_tree_reports_before_writing(self):
+        self.source["service.py"] = b"two"
+        admin.update(self.COMMIT)
+        self.assertIn("Would replace the app tree", self.out.getvalue())
+        self.assertEqual((self.root / "app" / "pushbroker" / "service.py").read_bytes(), b"one")
+        self.assertFalse((self.root / "app.new").exists())
+
+    def test_apply_publishes_the_new_tree_and_keeps_the_prior_one(self):
+        self.source["service.py"] = b"two"
+        admin.update(self.COMMIT, apply=True)
+        self.stopped.assert_called()
+        self.assertEqual((self.root / "app" / "pushbroker" / "service.py").read_bytes(), b"two")
+        self.assertEqual((self.root / "app.old" / "pushbroker" / "service.py").read_bytes(), b"one")
+        self.assertEqual(stat.S_IMODE((self.root / "app" / "pushbroker" / "service.py").stat().st_mode), 0o600)
+
+    def test_a_group_writable_installed_file_refuses(self):
+        os.chmod(self.root / "app" / "pushbroker" / "service.py", 0o666)
+        with self.assertRaisesRegex(policy.Refused, "not private"):
+            admin.update(self.COMMIT)
+
+    def test_the_posix_registration_refuses_a_missing_plist(self):
+        self.registrations_patch.stop()
+        launchd = admin._launchd()
+        with patch.object(launchd, "plist_path", return_value=self.dir / "none.plist"):
+            with self.assertRaisesRegex(policy.Refused, "not installed"):
+                admin._registrations()
 
 
 if __name__ == "__main__":
