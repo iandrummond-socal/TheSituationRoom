@@ -12,7 +12,7 @@ import threading
 import time
 import queue
 
-from . import git, grants, ipc, policy, store, telegram
+from . import git, grants, ipc, keychain, policy, store, telegram
 from .policy import Refused
 
 
@@ -706,6 +706,7 @@ def run(kind, stop=None):
     registry = cfg.get("registry") if isinstance(cfg, dict) else None
     if not isinstance(registry, str) or not pathlib.Path(registry).is_absolute():
         raise Refused("installed room registry path not absolute")
+    cfg = keychain.hydrate(cfg, kind)         # Keychain references become the secrets; a bad one refuses here
     runtime_object = BrokerRuntime(cfg, root, stop) if kind == "broker" else ClientRuntime(cfg, stop)
     try:
         runtime_object.serve()

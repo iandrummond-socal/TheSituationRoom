@@ -24,7 +24,7 @@ import sys
 import tempfile
 import traceback
 
-from pushbroker import git as brokergit, grants, ipc, policy, service, telegram
+from pushbroker import git as brokergit, grants, ipc, keychain, policy, service, telegram
 
 
 RUN = subprocess.run          # launchctl runner; tests replace it
@@ -221,11 +221,16 @@ def _install_posix(runtime, git_path, ssh_path, room_user, registry):
         if path.is_file():
             os.chmod(path, 0o600)
     credential = secrets.token_hex(32)
+    if keychain.available():
+        keychain.put(keychain.SERVICE, "client.machine_client", credential)
+        credential_value = keychain.reference("client.machine_client")
+    else:
+        credential_value = credential
     write(service.ROOT / "broker" / "config.json", dict(machine=socket.gethostname(), git=git_path,
           ssh=ssh_path, registry=registry, accounts={}, telegram={"token": "", "user_id": 0},
-          clients={"machine_client": {"credential": credential}}))
-    write(service.ROOT / "client" / "config.json", dict(client_id="machine_client", credential=credential,
-          room_user_sid=room_user_sid, registry=registry))
+          clients={"machine_client": {"credential": credential_value}}))
+    write(service.ROOT / "client" / "config.json", dict(client_id="machine_client",
+          credential=credential_value, room_user_sid=room_user_sid, registry=registry))
     for kind in ("broker", "client"):
         os.chmod(service.ROOT / kind / "config.json", 0o600)
     environment = {"TSAR_PUSH_ROOT": str(service.ROOT)}
@@ -319,7 +324,12 @@ def bot(user_id=None, room_bot_id=None, token_file=None, pairing_file=None):
     path = service.ROOT / "broker" / "config.json"
     cfg = policy.load(path)
     _protected_targets(((path, "NT SERVICE\\TSaRPushBroker"),))
-    cfg["telegram"] = {"token": token, "user_id": user_id, "bot_id": response["id"], "room_bot_id": room_bot_id}
+    if keychain.available():
+        keychain.put(keychain.SERVICE, "broker.telegram", token)
+        stored_token = keychain.reference("broker.telegram")
+    else:
+        stored_token = token
+    cfg["telegram"] = {"token": stored_token, "user_id": user_id, "bot_id": response["id"], "room_bot_id": room_bot_id}
     write(path, cfg)
     print("Stored directly. Start private phone chat; restart the broker to load it.")
 
@@ -959,7 +969,11 @@ def _config_shape(kind):
         enrolled = service.ref_rows(cfg.get("refs"))
         print("    enrolled branches: " + ("; ".join(f"{room}: {', '.join(branches)}" for room, branches in sorted(enrolled.items())) or "none"))
         bot = cfg.get("telegram") if isinstance(cfg.get("telegram"), dict) else {}
-        print("    telegram set: " + ", ".join(f"{field} {bool(bot.get(field))}" for field in ("token", "user_id", "bot_id", "room_bot_id")))
+        token = bot.get("token")
+        token_state = ("keychain" if isinstance(token, str) and token.startswith(keychain.PREFIX)
+                       else "inline" if token else "empty")
+        print("    telegram set: token " + token_state + ", "
+              + ", ".join(f"{field} {bool(bot.get(field))}" for field in ("user_id", "bot_id", "room_bot_id")))
 
 
 def _room_user_report(account):

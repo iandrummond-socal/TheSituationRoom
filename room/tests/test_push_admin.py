@@ -417,11 +417,25 @@ class OperatorCommands(unittest.TestCase):
         with patch.object(admin, "elevated"), patch.object(admin.getpass, "getpass", return_value="fixture"), \
              patch.object(admin.telegram, "api", return_value={"id": 2, "is_bot": True}), \
              patch.object(policy, "load", return_value={}), patch.object(admin, "write") as write, \
+             patch.object(admin.keychain, "available", return_value=False), \
              patch.object(admin, "_protected_targets"), contextlib.redirect_stdout(io.StringIO()):
             admin.bot(123, 3)
         self.assertEqual(write.call_args.args[1]["telegram"]["user_id"], 123)
         self.assertEqual(write.call_args.args[1]["telegram"]["bot_id"], 2)
         self.assertEqual(write.call_args.args[1]["telegram"]["room_bot_id"], 3)
+
+    def test_bot_stores_the_token_in_the_keychain_when_one_exists(self):
+        with patch.object(admin, "elevated"), patch.object(admin.getpass, "getpass", return_value="fixture"), \
+             patch.object(admin.telegram, "api", return_value={"id": 2, "is_bot": True}), \
+             patch.object(policy, "load", return_value={}), patch.object(admin, "write") as write, \
+             patch.object(admin, "_protected_targets"), \
+             patch.object(admin.keychain, "available", return_value=True), \
+             patch.object(admin.keychain, "put") as put, contextlib.redirect_stdout(io.StringIO()):
+            admin.bot(123, 3)
+        put.assert_called_once_with(admin.keychain.SERVICE, "broker.telegram", "fixture")
+        self.assertEqual(write.call_args.args[1]["telegram"]["token"],
+                         admin.keychain.reference("broker.telegram"))
+        self.assertNotIn("fixture", json.dumps(write.call_args.args[1]))
 
 
 class UnexpectedFailure(unittest.TestCase):
@@ -1279,6 +1293,7 @@ class BotInputFiles(unittest.TestCase):
         self.addCleanup(patch.stopall)
         self.dir = pathlib.Path(self.tmp.name)
         patch.object(admin, "elevated").start()
+        patch.object(admin.keychain, "available", return_value=False).start()
         self.prompt = patch.object(admin.getpass, "getpass", return_value=TOKEN).start()
         self.api = patch.object(admin.telegram, "api", return_value={"id": 2, "is_bot": True}).start()
         patch.object(policy, "load", return_value={}).start()
@@ -1614,7 +1629,7 @@ class Inventory(unittest.TestCase):
         for expected in ("TSaRPushBroker: RUNNING, start DEMAND, runs as NT SERVICE\\TSaRPushBroker",
                          "TSaRPushClient: STOPPED", "host class C:\\app.host.BrokerService", "Registrations match",
                          "account nimbus: legacy string row (needs migrate)", "points at its broker/<id>.key: True",
-                         "key file present: True", "token True, user_id True, bot_id False, room_bot_id True",
+                         "key file present: True", "token inline, user_id True, bot_id False, room_bot_id True",
                          f"registry path: {self.registry_file}", "registry state: ok", "client rooms.json present: False"):
             self.assertIn(expected, text)
         self.update.assert_called_once_with(COMMIT)
@@ -2355,6 +2370,8 @@ class PosixServiceInstall(unittest.TestCase):
         patch.object(admin, "elevated").start()
         patch.object(service, "ROOT", self.root).start()
         patch.object(admin, "RUN", side_effect=self.launchctl).start()
+        patch.object(admin.keychain, "available", return_value=True).start()
+        self.put = patch.object(admin.keychain, "put").start()
         from room import launchd
         self.launchd = launchd
         patch.object(launchd, "home", return_value=self.app).start()
@@ -2395,6 +2412,9 @@ class PosixServiceInstall(unittest.TestCase):
         self.assertEqual(client["room_user_sid"], str(os.getuid()))
         self.assertEqual(broker["registry"], str(self.registry))
         self.assertEqual(broker["clients"]["machine_client"]["credential"], client["credential"])
+        self.assertEqual(client["credential"], admin.keychain.reference("client.machine_client"))
+        self.assertEqual(self.put.call_args.args[:2], ("com.tsar.pushbroker", "client.machine_client"))
+        self.assertNotIn(self.put.call_args.args[2], json.dumps(broker) + json.dumps(client))
         self.assertEqual(stat.S_IMODE((self.root / "client" / "config.json").stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o700)
         self.assertTrue((self.runtime / "pushbroker" / "service.py").exists())

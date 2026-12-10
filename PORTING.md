@@ -298,9 +298,18 @@ mode 0700 for directories and 0600 for files, which is the simpler POSIX form of
 DACL checks. The account and operator verbs (`account`, `bot`, `migrate`, `reset-room`, `set-registry`,
 `move-registry`, `set-room-user`, `refs`) now work on macOS too: file owner and mode
 (0700/0600) stand in for the Windows DACL handles. `update` and `inventory` remain
-Windows-only, because they check an installed app tree and SCM registrations. There is no
-Keychain store: the Windows design protects these files with a DACL, and the POSIX analogue
-is ownership plus mode.
+Windows-only, because they check an installed app tree and SCM registrations.
+
+Secrets at rest: on macOS the machine-client bearer credential and the Telegram bot token
+are not written into the JSON configs. `pushbroker.keychain` stores them in the login
+Keychain (`security`, service `com.tsar.pushbroker`), and the configs hold a
+`keychain:<service>:<account>` reference. The service resolves references at startup and
+refuses to start if one cannot be read. Items are created with `-A`, because a launchd agent
+has nobody to answer a Keychain prompt; that is the same exposure as the 0600 file it
+replaces (any process running as this user), plus encryption at rest and the Keychain's
+lock. The secret is written through `security -i`'s stdin, never argv. Windows, and a host
+without a Keychain, keep the values inline. The broker's SSH account keys stay files:
+ssh reads them from disk.
 
 ### A seat the room judges
 
@@ -523,9 +532,9 @@ Ordered by what a person would hit first:
    Codex pane path (`codex_spawn.py`), which no seat uses.
 3. **Notifications.** The Windows toast path (`frame/toasts.py`) needs a macOS
    replacement (UserNotifications via the Rust shell, or `osascript`).
-4. **Push broker.** The IPC transport (Unix sockets), the launchd service install and the
-   account/operator commands are ported; the app-tree `update` and `inventory` are not.
-   See "The push broker and client after a reboot".
+4. **Push broker.** The IPC transport (Unix sockets), the launchd service install, the
+   account/operator commands and Keychain-backed secret storage are ported; the app-tree
+   `update` and `inventory` are not. See "The push broker and client after a reboot".
 5. **Chrome/layout integration.** `room/layout.py` drives a Chrome app window on
    Windows. The Rust shell replaces that surface.
 6. **Test suite.** The whole suite runs on macOS with a scratch registry: 9610
