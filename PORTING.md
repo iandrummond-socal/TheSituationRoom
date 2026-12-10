@@ -263,6 +263,20 @@ Two defects this exposed, both fixed:
   row`), because `config` binds `ROOM_HOME` at import. `firstrun` starts it with the dev room's
   default home when no row exists, and leaves `ROOM_HOME` alone once one does.
 
+### The bundled alpha app
+
+`frame-rs/bundle.sh` builds `dist/The Rust Room.app`, which is self-contained: the shell, a
+standalone CPython (found with `PYTHON_RUNTIME` or `uv python find 3.13`) under
+`Contents/Resources/python`, and `room/`, `web/` and `pushbroker/` under
+`Contents/Resources/room-src`. The launcher passes `--project-root` and `--python` into those
+paths and adds the usual Homebrew and `~/.local/bin` folders to `PATH`, so a Finder launch
+needs no checkout and no Python on the machine. The owner's `canon/` and profiles are not
+copied.
+
+It is ad-hoc signed, not notarized: a quarantined copy meets Gatekeeper and must be
+right-clicked open (or de-quarantined). The bundled runtime is the host architecture, arm64
+on this machine. `frame-rs/ALPHA.md` is the note to hand a tester, including the uninstall.
+
 ### The switchboard after a reboot
 
 `room.launchd` is the macOS counterpart of the product's Windows task: a `LaunchAgents` plist that
