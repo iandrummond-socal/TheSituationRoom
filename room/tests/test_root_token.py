@@ -127,11 +127,13 @@ class NewRoot(AtRoot):
                 if want[0] == "escalate":
                     self.assertEqual(v["to"], "@VAL", v)
 
+    @unittest.skipUnless(os.name == "nt", "the roots are Windows drive spellings")
     def test_the_old_literal_root_matches_none_of_them(self):
         for label, tool, roles, command, want in shapes(OLD):
             with self.subTest(label=label):
                 self.assertTakesNoRowOf(want, tool, roles, command)
 
+    @unittest.skipUnless(os.name == "nt", "the roots are Windows drive spellings")
     def test_a_root_named_beside_it_never_matches(self):
         """`<root>-room` and a sibling-name root are other folders; a regex that ends at a name would take them."""
         for other in (NEW + "-room", NEW + "x", f"{PARENT}/xTSaR"):
@@ -246,6 +248,7 @@ class UnsafeRoot(AtRoot):
     ROOTS = ("C:/Jane Doe/TSaR", "C:/x[1]/TSaR", "C:/x*/TSaR", "C:/x?/TSaR", "C:/it's/TSaR", "C:/a;b/TSaR", "C:/a/../TSaR",
              "//server/share/TSaR", "TSaR", "/home/x/TSaR", "C:/")
 
+    @unittest.skipUnless(os.name == "nt", "the roots are Windows drive spellings")
     def test_each_one_is_named_and_expands_to_nothing(self):
         for root in self.ROOTS:
             with self.subTest(root=root), mock.patch.object(config, "SOURCE_ROOT", pathlib.Path(root)):
@@ -334,6 +337,7 @@ class MarkedRoot(AtRoot):
                 if want[0] == "escalate":
                     self.assertEqual(v["to"], "@VAL", v)
 
+    @unittest.skipUnless(os.name == "nt", "the roots are Windows drive spellings")
     def test_the_old_scratch_wt_forms_take_no_worktree_row_here(self):
         for label, tool, roles, command, want in shapes(NEW):
             if label in WT_LABELS:
@@ -379,6 +383,7 @@ class UnprovableRoot(AtRoot):
         label, tool, roles, command, want = next(s for s in shapes(NEW, SIB) if s[0] == "chrome")
         self.asked(self.ev(command, tool, roles), command)
 
+    @unittest.skipUnless(os.name == "nt", "the roots are Windows drive spellings")
     def test_the_http_server_row_315_asks_for_the_sibling_form_but_keeps_vals_verdict_for_the_bare_root(self):
         label, tool, roles, command, want = next(s for s in shapes(NEW, SIB) if s[0] == "http.server")
         self.asked(self.ev(command, tool, roles), command)

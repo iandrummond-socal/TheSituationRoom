@@ -1,6 +1,7 @@
 """Per-room destination grants: the room registry snapshot, the owner's asks, and the 24 h grants only the broker holds."""
 import hashlib
 import json
+import ntpath
 import os
 import pathlib
 import re
@@ -69,8 +70,11 @@ def parse_registry(raw):
             raise Refused(INVALID)
         path = row.get("project_dir")
         # project_dirs are not unique: peer arcs share a project.
-        if (not isinstance(path, str) or not pathlib.PureWindowsPath(path).is_absolute()
-                or os.path.normcase(os.path.normpath(path)) != os.path.normcase(path)):
+        if not isinstance(path, str) or not path:
+            raise Refused(INVALID)
+        # A drive spelling is Windows text whatever the host: judge and normalize it as Windows does there.
+        norm = ntpath if pathlib.PureWindowsPath(path).drive else os.path
+        if not norm.isabs(path) or norm.normcase(norm.normpath(path)) != norm.normcase(path):
             raise Refused(INVALID)
         rooms[room_id] = path
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()

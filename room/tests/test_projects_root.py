@@ -14,6 +14,9 @@ from unittest import mock
 from room import config, registry, resolve, worktrees
 
 MARK = '{"sibling": true}'
+# A drive path is not absolute on POSIX, where it would read as a folder under the cwd: the same outside tree, spelled per platform.
+AWAY = "C:/projects/zzz/x.py" if os.name == "nt" else os.path.realpath("/tmp/projects/zzz/x.py")
+SAMPLE = ("C:/projects/sample/tsar/room/x.py" if os.name == "nt" else os.path.realpath("/tmp/projects/sample/tsar/room/x.py"))
 
 
 class ProjectsTree(unittest.TestCase):
@@ -52,7 +55,7 @@ class ProjectsTree(unittest.TestCase):
                 self.assertEqual(self.verdict(away), "outside")
 
     def test_unset_an_unrelated_c_projects_path_is_outside_the_project(self):
-        for away in ("C:/projects/zzz/x.py", "C:/projects/sample/tsar/room/x.py"):
+        for away in (AWAY, SAMPLE):
             with self.subTest(away=away):
                 self.assertEqual(self.where(away), resolve.OUTSIDE)
                 self.assertEqual(self.verdict(away), "outside")
@@ -85,7 +88,7 @@ class ProjectsTree(unittest.TestCase):
             for inside in (self.base / "other" / "x.py", self.base / "dune-wt" / "x.py", self.proj / "a.py"):
                 with self.subTest(inside=str(inside)):
                     self.assertEqual(self.where(inside), resolve.PROJECTS)
-            self.assertEqual(self.where("C:/projects/zzz/x.py"), resolve.OUTSIDE)
+            self.assertEqual(self.where(AWAY), resolve.OUTSIDE)
             self.assertEqual(resolve.Roots(str(self.ws), projects=str(self.proj)).root_of(resolve.real(str(self.base / "other"))),
                              resolve.OUTSIDE)                                                        # the argument wins over the patch
 

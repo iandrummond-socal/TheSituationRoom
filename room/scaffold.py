@@ -117,7 +117,7 @@ def _gone(registered):
     of absence: -> a reason string, which the caller refuses by name. False when the path exists."""
     if not os.path.isabs(registered):
         return "it is not an absolute path"
-    anchor = os.path.splitdrive(registered)[0] + "\\"
+    anchor = os.path.splitdrive(registered)[0] + ("\\" if os.name == "nt" else "/")      # POSIX has no drive: the root is the anchor
     try:
         os.stat(anchor)
     except OSError as exc:

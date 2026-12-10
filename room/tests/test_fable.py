@@ -386,8 +386,10 @@ class Job(unittest.TestCase):
             rc, out, err = fable.run_in_job([sys.executable, "-c", "import json, os; print(json.dumps(sorted(os.environ)))"], 30)
         self.assertEqual(rc, 0, err)
         names = {n.upper() for n in json.loads(out)}
-        self.assertLessEqual(names, set(fable.ENV_ALLOW))
-        self.assertIn("SYSTEMROOT", names, "positive control: an allowed name present in the daemon reaches the child")
+        # macOS's CoreFoundation adds these two to every child whatever env it was given.
+        self.assertLessEqual(names, set(fable.ENV_ALLOW) | {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"})
+        self.assertIn("SYSTEMROOT" if os.name == "nt" else "PATH", names,
+                      "positive control: an allowed name present in the daemon reaches the child")
         self.assertFalse(names & {n.upper() for n in extra})
 
     def test_a_timeout_stops_the_child_and_what_it_started(self):

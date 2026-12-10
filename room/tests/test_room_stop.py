@@ -10,7 +10,7 @@ from unittest import mock
 
 from room import room_stop, shim
 
-ME = os.getpid(), shim.created_at(shim.k32.GetCurrentProcess())
+ME = os.getpid(), shim.created_at(shim.current_process())
 GONE_PID = 4000000004                    # no such process: OpenProcess fails with ERROR_INVALID_PARAMETER
 OLD = time.time() - 10 * 86400
 

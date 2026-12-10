@@ -1348,6 +1348,7 @@ class Win32PathForms(unittest.TestCase):
         self.assertIn("(secret)", v["why"])
         self.assertIn(pathlib.Path(want_resolved).as_posix().lower(), v["why"].lower())
 
+    @unittest.skipUnless(os.name == "nt", "Win32 path forms reach the local disk only on Windows")
     def test_every_local_form_of_a_secret_is_denied_as_a_secret(self):
         for target in (config.STATE / "room.token", config.CHAIRS_ROOT / "c2" / "inject.key"):
             for name, p in self.forms(target).items():
@@ -1356,6 +1357,7 @@ class Win32PathForms(unittest.TestCase):
                     self.assertSecret("Write", target, file_path=p, content="x")
                     self.assertSecret("Bash", target, command=f'cat "{p}"')
 
+    @unittest.skipUnless(os.name == "nt", "Win32 path forms reach the local disk only on Windows")
     def test_grep_over_state_through_a_local_form_is_denied(self):
         for name, p in self.forms(config.STATE).items():
             with self.subTest(form=name):
@@ -1480,9 +1482,9 @@ class Resolver(unittest.TestCase):
         """oc#267 (REV room:285884): a registry error was read as "no other rooms", dropping their secret roots."""
         from unittest import mock
         from room import registry, resolve
-        other = "C:/projects/sample/other-room"
+        other = "C:/projects/sample/other-room" if os.name == "nt" else "/tmp/other-room"      # an absolute path on this platform
         token = other + "/state/room.token"
-        ws = "C:/projects/sample/tsar/_scratch/wt/ws"
+        ws = "C:/projects/sample/tsar/_scratch/wt/ws" if os.name == "nt" else "/tmp/sample/tsar/_scratch/wt/ws"
         with mock.patch.object(registry, "homes", return_value=[other]):
             self.assertEqual(resolve.resolve("read", [token], None, ws, ws)["verdict"], "secret")      # the control
         with mock.patch.object(registry, "homes", side_effect=registry.RegistryError("corrupt")):
@@ -1515,7 +1517,10 @@ class Resolver(unittest.TestCase):
 
     def test_a_junction_inside_the_workspace_is_judged_where_it_points(self):
         """Without realpath a junction is a one-command escape (occ `_34` point 3)."""
-        import _winapi
+        try:
+            import _winapi
+        except ImportError:
+            self.skipTest("junctions are Windows-only")
         from room import resolve
         with tempfile.TemporaryDirectory() as d:
             base = pathlib.Path(d)

@@ -62,7 +62,7 @@ class FixedReads(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.r = self.rules(EMPTY)
-        self.prefix = str(self.wt) + "\\"
+        self.prefix = str(self.wt) + os.sep
         self.good = hashed([self.a.as_posix(), self.b.as_posix()], self.prefix)
 
     def rules(self, text=None, bound=None):

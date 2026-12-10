@@ -6,6 +6,7 @@ failed the real install). This checks names only, with no native call. It resolv
 """
 import ast
 import importlib
+import os
 import pathlib
 import unittest
 
@@ -79,6 +80,7 @@ def missing(source):
     return absent
 
 
+@unittest.skipUnless(os.name == "nt", "pywin32 and the native service names exist only on Windows")
 class Pywin32Names(unittest.TestCase):
     def test_control_wrong_module_is_caught(self):
         self.assertEqual(missing("import win32service\nx = win32service.WRITE_DAC\n"),

@@ -67,6 +67,10 @@ _RUN_START = r"""(?<![^\s'"(=,;|&<>])"""
 _RUN_BODY = r"""[^\s"'`;|&<>(),$%!*?\[\]{}"""
 PS_RUN = re.compile(_RUN_START + r"([A-Za-z]:[\\/]" + _RUN_BODY + r"]*)")
 BASH_RUN = re.compile(_RUN_START + r"((?:[A-Za-z]:|/[A-Za-z](?=/))/" + _RUN_BODY + r"\\]*)")
+# POSIX has no drive: an absolute path run is simply one that starts at `/`. PowerShell keeps a backslash
+# literal there; Bash reads it as an escape, so its run stops at one (the same caution as the msys form).
+POSIX_RUN = re.compile(_RUN_START + r"(/" + _RUN_BODY + r"]*)")
+POSIX_BASH_RUN = re.compile(_RUN_START + r"(/[^\s\"'`;|&<>(),$%!*?\[\]{}\\]*)")
 _RUN_END = frozenset(" \t\r\n),;|&<>")
 
 
@@ -76,7 +80,9 @@ def path_runs(command, msys=False):
     character, a bracket, a wildcard or a quote that opens more of the word is left out: the caller then meets it as it
     always did. `path` is the Windows spelling (`/c/x` -> `c:/x`). Judging where a run lies is the caller's."""
     out = []
-    for m in (BASH_RUN if msys else PS_RUN).finditer(command):
+    pattern = ((BASH_RUN if msys else PS_RUN) if os.name == "nt"
+               else (POSIX_BASH_RUN if msys else POSIX_RUN))
+    for m in pattern.finditer(command):
         start, end = m.span(1)
         before = command[start - 1] if start else ""
         after = command[end] if end < len(command) else ""
@@ -91,7 +97,8 @@ def path_runs(command, msys=False):
             ok = not after or after in _RUN_END
         if ok:
             text = m.group(1)
-            out.append((start, end, text[1] + ":" + text[2:] if text[0] == "/" else text))
+            # Git Bash's `/c/x` is C:/x; on POSIX `/c/x` is just a path and must not become a drive spelling.
+            out.append((start, end, text[1] + ":" + text[2:] if os.name == "nt" and text[0] == "/" else text))
     return out
 
 
@@ -965,6 +972,13 @@ def _judge(token, cwd, roots, msys=False, literal=False):
     return token, resolved, roots.root_of(resolved)
 
 
+def rooted_without_drive(local):
+    """A path rooted with no drive, whose base is therefore the PROCESS's: on Windows `\\x` and `/x` both mean the
+    current drive's root. On POSIX `/x` is a complete absolute path (the filesystem root is its base) and `\\x` is not
+    rooted at all, so only the backslash form stays refused there."""
+    return local[:1] == "\\" or (os.name == "nt" and local[:1] == "/")
+
+
 def chair_work(token, cwd, chairs=None):
     """The chair whose own `work/` tree this path lies in, or None (oc#37, cxc2 room:10235). Judged TWICE, and both must
     agree: as written (joined to cwd and normalised, no link followed) and as resolved (realpath). A link, junction or
@@ -975,7 +989,7 @@ def chair_work(token, cwd, chairs=None):
     if unknown:
         return None
     local = local_form(expanded)
-    if local is None or GLOB_CHARS.search(local) or DRIVE_RELATIVE.match(local) or local[:1] in "/\\":
+    if local is None or GLOB_CHARS.search(local) or DRIVE_RELATIVE.match(local) or rooted_without_drive(local):
         return None                         # Fable F4: `C:x`, or rooted with no drive: the base is the process's
     return _work_owner(os.path.normpath(os.path.join(str(cwd), local)), chairs)
 
@@ -990,7 +1004,7 @@ def chair_work_path(path, chairs=None):
     if not isinstance(path, str) or not path or "\0" in path:
         return None
     local = local_form(path)
-    if (local is None or GLOB_CHARS.search(local) or DRIVE_RELATIVE.match(local) or local[:1] in "/\\"
+    if (local is None or GLOB_CHARS.search(local) or DRIVE_RELATIVE.match(local) or rooted_without_drive(local)
             or not os.path.isabs(local) or VARIABLE.search(local) or local.startswith("~")):
         return None
     return _work_owner(os.path.normpath(local), chairs)
@@ -1174,7 +1188,10 @@ def _loop_pieces(command, bash):
 # once. Anything else (a reassignment, export, a loop or eval anywhere, `${W:-x}`, `$W.txt`) returns None: the variable stays
 # unknown and the call asks, as before. Each VALUE is also judged as a path of its own, used or not.
 ASSIGN_MAX = 8
-ASSIGN_VALUE = r"(?:[A-Za-z]:|/[A-Za-z])/[A-Za-z0-9_.@+,-][A-Za-z0-9_./@+,-]*"
+# The value is a bare absolute path in this platform's spelling: a drive path (or Git Bash's /c/x) on Windows;
+# on POSIX a leading-slash path, and a drive spelling still binds because the fixture may be Windows text.
+ASSIGN_VALUE = (r"(?:[A-Za-z]:|/[A-Za-z])/[A-Za-z0-9_.@+,-][A-Za-z0-9_./@+,-]*" if os.name == "nt"
+                else r"(?:[A-Za-z]:)?/[A-Za-z0-9_.@+,-][A-Za-z0-9_./@+,-]*")
 ASSIGN_HEAD = re.compile(r"[ \t]*(?P<name>[A-Za-z_]\w*)=(?P<value>" + ASSIGN_VALUE + r")[ \t]*(?:;|\n)")
 ASSIGN_BAIL = re.compile(r"(?<![\w/.-])(?:while|until|case|select|eval|read|declare|typeset|local|let|export|readonly|"
                          r"getopts|mapfile|readarray|unset|source|alias)(?![\w-])|printf[ \t]+-v")

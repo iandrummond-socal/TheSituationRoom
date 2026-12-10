@@ -4,6 +4,8 @@ destructive forms (checkout --, stash, branch -D, a forced push), a sweep add or
 
     python -m unittest room.tests.test_readonly_git_rule
 """
+import os
+
 from room import config, rules
 from room.tests.test_roles import Frozen
 
@@ -72,8 +74,11 @@ class ReadOnlyGit(Frozen):
                     with self.subTest(chair=chair, cmd=cmd, tool=tool):
                         v = self.ev(chair, cmd, tool)
                         # Bash reads `\\?\UNC\host\x` with a backslash escape, `\?UNChostx`, and its `?` is a wildcard: hidden,
-                        # a deny (OC 300447, REV 300478; resolver f-r). PowerShell keeps the unjudged ask.
-                        want = ("deny", "secret") if tool == "Bash" and cmd.endswith(r"\\?\UNC\host\x") else ("escalate", "unjudged")
+                        # a deny (OC 300447, REV 300478; resolver f-r). PowerShell keeps the unjudged ask. The wildcard
+                        # reading is Win32 path semantics: a POSIX `?` cannot match a leading dot, so the room asks there
+                        # instead, which is still never an allow.
+                        win_hidden = os.name == "nt" and tool == "Bash" and cmd.endswith(r"\\?\UNC\host\x")
+                        want = ("deny", "secret") if win_hidden else ("escalate", "unjudged")
                         self.assertEqual((v["disposition"], v["class"]), want, v)
 
     def test_what_writes_history_or_discards_work_is_still_stopped(self):

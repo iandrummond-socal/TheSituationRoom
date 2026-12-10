@@ -133,10 +133,15 @@ def _transcript_for(uuid8):
 
 
 def _process_started(pid):
-    """Creation time of a RUNNING process as a Windows FILETIME integer, or None. Never os.kill(pid, 0): on Windows that terminates.
-    Equal to the registry's `procStart` proves it is the same process and not a reused pid."""
-    if not isinstance(pid, int) or pid <= 0 or sys.platform != "win32":
+    """Creation time of a RUNNING process as an integer (a Windows FILETIME there; epoch seconds on POSIX), or None. Never
+    os.kill(pid, 0): on Windows that terminates. Equal to the registry's `procStart` proves it is the same process and not a
+    reused pid."""
+    if not isinstance(pid, int) or pid <= 0:
         return None
+    if sys.platform != "win32":
+        from . import shim
+        got = shim.created_at(pid)
+        return None if got is None else int(got)
 
     class FileTime(ctypes.Structure):
         _fields_ = [("lo", wintypes.DWORD), ("hi", wintypes.DWORD)]

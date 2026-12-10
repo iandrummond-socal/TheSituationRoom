@@ -343,6 +343,7 @@ class Start(Base):
             pass
         listener.close()
         with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # macOS holds the accepted connection's port in TIME_WAIT
             s.bind(("127.0.0.1", port))          # released
 
     def test_a_bind_that_fails_is_a_named_error_and_no_other_port_is_tried(self):

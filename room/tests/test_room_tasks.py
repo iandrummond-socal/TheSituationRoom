@@ -18,6 +18,13 @@ from room.tests.registry_fixture import HISTORIC_TSAR
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "room_tasks.ps1"
+
+
+def setUpModule():
+    # This suite drives room_tasks.ps1 through the Windows Task Scheduler; on macOS the room's
+    # tasks are launchd agents, covered by test_launchd.
+    if sys.platform != "win32":
+        raise unittest.SkipTest("room_tasks.ps1 is the Windows Task Scheduler helper; see test_launchd")
 MOCK_RESTART = r'''
 $script:phase = 'before'
 function RoomState {

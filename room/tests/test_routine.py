@@ -224,7 +224,10 @@ class Routine(unittest.TestCase):
         now = self.scratch("s-now")
         now.mkdir(parents=True)
         mine = {"session_id": "s-now", "occupant_session": "s-now", "vendor": "claude"}
-        for target in ("\\\\server\\share\\x.py", "\\\\?\\" + str(now / "x.py"), "//?/" + (now / "x.py").as_posix()):
+        targets = ["\\\\server\\share\\x.py"]
+        if os.name == "nt":     # the \\?\ extended-length device prefix is a Windows path form
+            targets += ["\\\\?\\" + str(now / "x.py"), "//?/" + (now / "x.py").as_posix()]
+        for target in targets:
             with self.subTest(target=target):
                 self.assertAsks(self.write(target, mine))
 
@@ -255,7 +258,7 @@ class Routine(unittest.TestCase):
 
     def test_verb_of_is_the_one_command_name_normalizer(self):
         for word, verb in (("python", "python"), ("Python.EXE", "python"), ('"C:/x/python.exe"', "python"),
-                           ("C:\\x\\pwsh.exe", "pwsh"), ("python3", "python3")):
+                           (os.path.join(os.sep, "x", "pwsh.exe"), "pwsh"), ("python3", "python3")):
             with self.subTest(word=word):
                 self.assertEqual(resolve.verb_of(word), verb)
 

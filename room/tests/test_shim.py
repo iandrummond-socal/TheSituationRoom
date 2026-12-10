@@ -22,6 +22,12 @@ from room.shim import PseudoConsole, ShimError
 CHILD_CAP_S = 120
 
 
+def setUpModule():
+    # shim.py is the ConPTY pane runtime; on POSIX the pane is a pty, pinned by test_spawn.HeadlessLaunch.
+    if sys.platform != "win32":
+        raise unittest.SkipTest("the ConPTY shim suite is Windows-only; the POSIX pane is test_spawn.HeadlessLaunch")
+
+
 def _capped(source, seconds=CHILD_CAP_S):
     """A test child that ends itself after `seconds` (None: never). A shim ends when its child does, and a test's shim can be
     detached or hold a hidden console, so a test parent that dies (killed, timed out) strands both and the RAM with them

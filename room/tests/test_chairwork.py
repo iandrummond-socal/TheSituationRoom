@@ -29,7 +29,7 @@ class ChairWork(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.repo = pathlib.Path(self._tmp.name) / "repo"
+        self.repo = pathlib.Path(os.path.realpath(self._tmp.name)) / "repo"   # the real spelling: /var is a link on macOS
         self.repo.mkdir()
         self.chairs = pathlib.Path(config.CHAIRS_ROOT)
         self.work = self.chairs / "cxc2" / "work"
@@ -83,7 +83,9 @@ class ChairWork(unittest.TestCase):
         .Hash.ToLower()`: not the owner, a backslash path, and a `)` glued to the word, so plain_word refused it."""
         bs = str(self.work).replace("/", "\\") + "\\_scratch\\verify\\x.json"
         fw = self.p(self.work) + "/_scratch/verify/x.json"
-        for path in (bs, fw):
+        # A backslash spelling of an absolute path is a Win32 form: on POSIX it is a relative name with
+        # literal backslashes, so only the forward-slash spelling is a path there.
+        for path in ((bs, fw) if os.name == "nt" else (fw,)):
             for cmd in (f"(Get-FileHash -Algorithm SHA256 {path}).Hash.ToLower()", f"Get-FileHash {path}",
                         f'Get-FileHash "{path}"', f"Get-Content {path},{path}", f"Test-Path ({path})"):
                 for chair in ("cc6", "cc1"):
@@ -93,7 +95,7 @@ class ChairWork(unittest.TestCase):
 
     def test_oc273_bash_takes_the_msys_form_and_forward_slashes_only(self):
         fw = self.p(self.work) + "/review/x.diff"
-        msys = "/" + fw[0].lower() + fw[2:]
+        msys = "/" + fw[0].lower() + fw[2:] if os.name == "nt" else fw      # the /c/x drive form is Git Bash's
         for cmd in (f"cd {msys} && ls", f"sha256sum {msys}", f'sha256sum "{fw}"', f"sha256sum {fw}"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.ev("cc6", cmd)["disposition"], "allow")
@@ -128,17 +130,21 @@ class ChairWork(unittest.TestCase):
 
     def test_oc273_a_config_file_inside_work_still_asks_for_a_non_owner(self):
         bs = str(self.work).replace("/", "\\") + "\\.claude\\settings.json"
-        v = self.ev("cc6", f"Set-Content {bs} x", tool="PowerShell")
+        path = bs if os.name == "nt" else self.p(self.work / ".claude" / "settings.json")
+        v = self.ev("cc6", f"Set-Content {path} x", tool="PowerShell")
         self.assertEqual((v["disposition"], v["class"]), ("escalate", "config surface"), v)
 
+    @unittest.skipUnless(os.name == "nt", "a trailing dot is dropped by Win32 path normalisation, not by POSIX")
     def test_orch45_a_chair_may_end_a_sentence_on_its_own_work_path(self):
         """orch#45 (qc_a g9, 10-19): a handoff body said `Worktree <own work>.` and the word check denied `chairs/`, because the
         resolver reads `work.` as another directory. One trailing dot on the asking chair's OWN tree is trimmed for the
         ownership check; only the work prefix is blanked."""
         w = self.p(self.work)
         wb = str(self.work).replace("/", "\\")
-        for cmd, tool in ((f"echo {w}.", "Bash"), (f"echo {w}/review/notes.md.", "Bash"), (f"Write-Output {wb}.", "PowerShell"),
-                          (f"Write-Output {wb}\\review\\notes.md.", "PowerShell")):
+        cases = [(f"echo {w}.", "Bash"), (f"echo {w}/review/notes.md.", "Bash")]
+        if os.name == "nt":          # a trailing dot is dropped by Win32; POSIX keeps it a different path
+            cases += [(f"Write-Output {wb}.", "PowerShell"), (f"Write-Output {wb}\\review\\notes.md.", "PowerShell")]
+        for cmd, tool in cases:
             with self.subTest(cmd=cmd):
                 self.assertNotEqual(self.ev("cxc2", cmd, tool=tool)["class"], "secret", cmd)
 
@@ -160,7 +166,9 @@ class ChairWork(unittest.TestCase):
 
     def test_orch45_the_deny_names_the_word_that_matched(self):
         v = self.ev("cc6", f"echo {self.p(self.work)}.")
-        self.assertIn("(a command naming one); matched 'chairs/'", v["why"], v)
+        self.assertEqual(v["disposition"], "deny", v)
+        if os.name == "nt":     # on POSIX `work.` is a different path, so the resolved-secret deny comes first
+            self.assertIn("(a command naming one); matched 'chairs/'", v["why"], v)
 
     def test_outside_work_under_the_chair_is_still_denied_to_the_desk(self):
         for path in (self.chairs / "cxc2" / "settings.json", self.chairs / "cxc2" / "mcp.json", self.chairs / "cxc2"):
@@ -291,7 +299,7 @@ class ChairWork(unittest.TestCase):
     def test_fable_f3_a_desk_whose_repo_path_prefixes_the_room_home(self):
         """Fable F3: live, the repo `...\\tsar` is a string prefix of `...\\tsar-room\\chairs`, so the Desk's own-tree
         blanking mangled the delivery path first and it was still denied. The chair-work lift runs first."""
-        base = pathlib.Path(self._tmp.name)
+        base = pathlib.Path(os.path.realpath(self._tmp.name))
         repo, chairs = base / "tsar", base / "tsar-room" / "chairs"
         (chairs / "cxc2" / "work" / "review").mkdir(parents=True)
         repo.mkdir()
@@ -304,6 +312,7 @@ class ChairWork(unittest.TestCase):
                                 str(repo), chair="cc1")
             self.assertEqual(v["disposition"], "deny", v)
 
+    @unittest.skipUnless(os.name == "nt", "drive-relative paths are a Windows form")
     def test_fable_f4_a_drive_relative_or_driveless_rooted_path_fails_closed(self):
         drive = self.p(self.work)[:2]                                  # "C:"
         rest = self.p(self.work)[2:]
@@ -391,7 +400,9 @@ class ChairWorkPath(unittest.TestCase):
         for spelling in (str(self.work / "review" / "x.md"), self.p(self.work / "review" / "x.md"), str(self.work)):
             with self.subTest(spelling=spelling):
                 self.assertEqual(resolve.chair_work_path(spelling), "cxc2")
-        self.assertIsNone(resolve.chair_work(str(self.work / "review" / "x.md"), str(self.repo)))   # shell API: still no
+        # The shell-word API refuses the backslash spelling; a forward-slash path is a plain word for it on POSIX.
+        native = str(self.work / "review" / "x.md")
+        self.assertIsNone(resolve.chair_work(native if os.name == "nt" else native.replace("/", "\\"), str(self.repo)))
 
     def test_traversal_other_chairs_and_outside_the_work_tree(self):
         other = self.chairs / "cc6" / "work"

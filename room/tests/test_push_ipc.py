@@ -1,5 +1,6 @@
 """OS security decisions through seams; real service/ACL proof belongs to G2."""
 import io
+import json
 import os
 import struct
 import pathlib
@@ -222,6 +223,7 @@ class ExecutableFolderACL(unittest.TestCase):
                     self.check([*self.STOCK, ((0, flags), mask, self.USERS)], skip_inherit_only=True)
 
 
+@unittest.skipUnless(os.name == "nt", "Windows ACLs on the installation root")
 class AdoptRoot(unittest.TestCase):
     """oc#285 Step 5: InstallTree.adopt holds an EXISTING root for an update and never creates, grants or rewrites one."""
     ROOT = "C:/ProgramData/TSaRPush"
@@ -285,6 +287,7 @@ class AdoptRoot(unittest.TestCase):
         tree.close()
 
 
+@unittest.skipUnless(os.name == "nt", "kernel32.CancelIoEx is Windows")
 class CancelIo(unittest.TestCase):
     """cancel_io calls kernel32.CancelIoEx on the handle with a NULL overlapped (all I/O on it)."""
     def run_cancel(self, returned, last_error=0):
@@ -650,6 +653,12 @@ class Capture(unittest.TestCase):
     def test_a_frame_nested_too_deep_is_invalid_json_and_the_next_frame_still_reads(self):
         deep = b"[" * 30000 + b"]" * 30000
         self.assertLessEqual(len(deep), ipc.MAX_FRAME)
+        try:
+            json.loads(deep)
+        except RecursionError:
+            pass
+        else:      # a newer scanner parses it iteratively: nothing under MAX_FRAME can nest too deep any more
+            self.skipTest("this interpreter's JSON scanner does not recurse on nested arrays")
         packet = bytearray(struct.pack("!I", len(deep)) + deep + struct.pack("!I", 2) + b"{}")
         def read(handle, buffer, ov):
             buffer[:], packet[:] = packet[:len(buffer)], packet[len(buffer):]

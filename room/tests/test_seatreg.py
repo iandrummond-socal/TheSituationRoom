@@ -5,6 +5,7 @@ registry in room state, behind roomconfig.current(). A temp registry, chairs roo
 """
 import dataclasses
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -88,7 +89,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.tmp = pathlib.Path(self._tmp.name)
+        self.tmp = pathlib.Path(os.path.realpath(self._tmp.name))       # /var is a link on macOS
         self.path = self.tmp / "state" / "seats.json"
         saved_identity = arcid.PATH
         arcid.PATH = self.tmp / "arc_identity.json"

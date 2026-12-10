@@ -18,10 +18,20 @@ from room import (bundled_room, create_flow, create_steps, push_step, registry, 
                   switchboard_rooms)
 from room.tests.test_switchboard import FLAGS_OFF
 
+PROJECT = "C:/p/beta" if os.name == "nt" else "/tmp/p/beta"   # absolute paths on this platform
+ALPHA_PROJECT = "C:/p/alpha" if os.name == "nt" else "/tmp/p/alpha"
+ALPHA_HOME = "C:/h/alpha" if os.name == "nt" else "/tmp/h/alpha"
+LOCAL_HOME = "C:/local/TSaR/rooms/alpha" if os.name == "nt" else "/tmp/local/TSaR/rooms/alpha"
+MACHINE = pathlib.Path("C:/machine/rooms.json") if os.name == "nt" else pathlib.Path("/tmp/machine/rooms.json")
+
+def P(name):
+    """A project path under the fixture projects root, absolute on this platform."""
+    return f"C:/p/{name}" if os.name == "nt" else f"/tmp/p/{name}"
+
 OBSERVED_COMPLETE = {"complete": True, "marker": False, "git": True, "stamp": None, "group_ok": True, "foundation": True, "missing": [], "ignore_missing": []}
 
-ENTRY = {"id": "alpha", "display_name": "Alpha", "project_dir": "C:/p/alpha", "arc": "alpha", "port": 8791,
-         "room_home": "C:/h/alpha", "canon_foundation": None, "hidden": False}
+ENTRY = {"id": "alpha", "display_name": "Alpha", "project_dir": ALPHA_PROJECT, "arc": "alpha", "port": 8791,
+         "room_home": ALPHA_HOME, "canon_foundation": None, "hidden": False}
 
 
 class Base(unittest.TestCase):
@@ -211,9 +221,9 @@ class Projects(Base):
 class Writes(Base):
     def test_create_echoes_the_new_room_and_ensures_its_task(self):
         with mock.patch("room.switchboard_rooms.registry.create", return_value=dict(ENTRY, id="beta")) as create:
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": False})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": False})
         self.assertEqual((status, body["room"]["id"], body["task_error"]), (200, "beta", None))
-        create.assert_called_once_with(display_name="Beta", project_dir="C:/p/beta", notes=[])
+        create.assert_called_once_with(display_name="Beta", project_dir=PROJECT, notes=[])
         self.tasks.ensure_task.assert_called_once_with("beta")
 
     def test_create_arms_the_boot_watcher_once_with_the_servers_credentials_and_probe_after_the_task(self):
@@ -222,7 +232,7 @@ class Writes(Base):
         self.tasks.ensure_task.side_effect = lambda room_id: order.append("task")
         self.watch.arm_boot.side_effect = lambda *args: order.append("arm")
         with mock.patch("room.switchboard_rooms.registry.create", return_value=dict(ENTRY, id="beta")):
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": False})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": False})
         self.assertEqual(status, 200)
         self.watch.arm_boot.assert_called_once_with(self.srv.credentials, self.srv.fleet_rows)
         self.assertEqual(order, ["task", "arm"])
@@ -230,18 +240,18 @@ class Writes(Base):
     def test_a_task_failure_arms_nothing_since_nothing_starts_and_a_watcher_that_raises_never_fails_the_create(self):
         self.tasks.ensure_task.side_effect = RuntimeError("no scheduler")
         with mock.patch("room.switchboard_rooms.registry.create", return_value=dict(ENTRY, id="beta")):
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": False})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": False})
         self.assertEqual((status, body["room"]["id"], body["task_error"]), (200, "beta", "RuntimeError: no scheduler"))
         self.watch.arm_boot.assert_not_called()
         self.tasks.ensure_task.side_effect = None
         self.watch.arm_boot.side_effect = RuntimeError("no thread")
         with mock.patch("room.switchboard_rooms.registry.create", return_value=dict(ENTRY, id="gamma")):
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Gamma", "project_dir": "C:/p/gamma", "scaffold": False})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Gamma", "project_dir": P("gamma"), "scaffold": False})
         self.assertEqual((status, body["room"]["id"], body["task_error"]), (200, "gamma", None))
         self.watch.arm_boot.assert_called_once()
 
     def test_a_refused_create_arms_nothing(self):
-        body = {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": False}
+        body = {"display_name": "Beta", "project_dir": PROJECT, "scaffold": False}
         with mock.patch("room.scaffold.scaffold") as build:        # no scaffold runs here: a real one writes the folder and the machine canon config
             with mock.patch("room.switchboard_rooms.registry.create", side_effect=registry.RegistryError("at most 100 rooms")):
                 self.assertEqual(self.call("POST", "/api/rooms/create", body)[0], 400)      # the registry refuses; no scaffold was asked
@@ -256,7 +266,7 @@ class Writes(Base):
     def test_create_reports_a_task_failure_after_the_registry_write_and_refuses_bad_input_by_name(self):
         self.tasks.ensure_task.side_effect = RuntimeError("no scheduler")
         with mock.patch("room.switchboard_rooms.registry.create", return_value=dict(ENTRY, id="beta")):
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": False})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": False})
         self.assertEqual((status, body["task_error"]), (200, "RuntimeError: no scheduler"))
         self.assertEqual(self.call("POST", "/api/rooms/create", {"display_name": "x"})[0], 400)
         status, body = self.call("POST", "/api/rooms/create", {"display_name": "x", "project_dir": "y", "port": 9})
@@ -270,14 +280,14 @@ class Writes(Base):
         made = {"group": "beta", "canon_group": "added", "git": "ok", "done": []}
         with mock.patch("room.scaffold.scaffold", return_value=made) as build, mock.patch("room.scaffold_step.observe", return_value=OBSERVED_COMPLETE), \
                 mock.patch("room.switchboard_rooms.registry.create", return_value=dict(ENTRY, id="beta")) as create:
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": True})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": True})
             self.assertEqual((status, body["scaffold"]), (200, made))
             build.assert_called_once()
-            self.assertEqual(build.call_args.args, ("C:/p/beta",))
-            create.assert_called_once_with(display_name="Beta", project_dir="C:/p/beta",
-                                           canon_foundation=os.path.join("C:/p/beta", "canon", "foundation"), notes=[])       # P46-2: the project's own foundation
+            self.assertEqual(build.call_args.args, (PROJECT,))
+            create.assert_called_once_with(display_name="Beta", project_dir=PROJECT,
+                                           canon_foundation=os.path.join(PROJECT, "canon", "foundation"), notes=[])       # P46-2: the project's own foundation
             build.reset_mock()
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": "yes"})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": "yes"})
             self.assertEqual((status, body["error"]), (400, "scaffold must be true or false"))      # orch#11's reason kept: no non-literal builds anything
             build.assert_not_called()
             create.assert_called_once()                                                              # still the one call from the true create above
@@ -286,7 +296,7 @@ class Writes(Base):
         err = scaffold.ScaffoldError("git", "git init exited 128", ["check", "files"], ["CLAUDE.md", ".scaffold-incomplete"])
         with mock.patch("room.scaffold.scaffold", side_effect=err), \
                 mock.patch("room.switchboard_rooms.registry.create") as create:
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": True})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": True})
         self.assertEqual(status, 409)
         for text in ("Failed at git", "check, files", "CLAUDE.md, .scaffold-incomplete", "no room was registered"):
             self.assertIn(text, body["error"])
@@ -296,7 +306,7 @@ class Writes(Base):
 
     def test_create_stores_the_form_with_its_blank_git_fields_filled_from_the_existing_repo(self):
         """G120-2: git_step.fill_blanks runs once on the posted body, before new_flow, so the stored form (read by git, remote, push and Verify) carries the values."""
-        body = {"display_name": "Beta", "project_dir": "C:/p/beta", "owner": "acme"}
+        body = {"display_name": "Beta", "project_dir": PROJECT, "owner": "acme"}
         stop = RuntimeError("new_flow reached")
         with mock.patch("room.switchboard_rooms.git_step.fill_blanks", side_effect=lambda form: {**form, "repo": "widgets"}) as fill, \
                 mock.patch("room.switchboard_rooms.create_steps.new_flow", side_effect=stop) as new_flow:
@@ -307,7 +317,7 @@ class Writes(Base):
 
     def test_a_bad_display_name_with_scaffold_is_refused_by_name_before_any_scaffold_or_registry_call(self):
         with mock.patch("room.scaffold.scaffold") as build, mock.patch("room.switchboard_rooms.registry.create") as create:
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "x" * 41, "project_dir": "C:/p/beta", "scaffold": True})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "x" * 41, "project_dir": PROJECT, "scaffold": True})
         self.assertEqual((status, body["error"]), (400, "display_name must be 1-40 characters"))
         build.assert_not_called()
         create.assert_not_called()
@@ -317,7 +327,7 @@ class Writes(Base):
         made = {"group": "beta", "canon_group": "added", "git": "ok", "done": []}
         with mock.patch("room.scaffold.scaffold", return_value=made), mock.patch("room.scaffold_step.observe", return_value=OBSERVED_COMPLETE), \
                 mock.patch("room.switchboard_rooms.registry.create", side_effect=registry.RegistryError("at most 100 rooms")):
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": True})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": True})
         self.assertEqual(status, 409)
         for text in ("was scaffolded", "canon group 'beta': added", "no room was registered", "at most 100 rooms", "Nothing was cleaned up"):
             self.assertIn(text, body["error"])
@@ -538,18 +548,18 @@ class Unregister(Base):
         with mock.patch.object(switchboard_rooms.create_discard, "discard") as discard, \
                 mock.patch.object(switchboard_rooms, "_request_home_delete", return_value={"id": "r"}) as request:
             switchboard_rooms.create_discard_core(server, "a" * 32)
-            self.assertEqual(discard.call_args.args[2].home_request("C:/h/alpha", "a" * 32), {"id": "r"})
-        request.assert_called_once_with(server, "C:/h/alpha", "a" * 32)
+            self.assertEqual(discard.call_args.args[2].home_request(ALPHA_HOME, "a" * 32), {"id": "r"})
+        request.assert_called_once_with(server, ALPHA_HOME, "a" * 32)
 
     def test_the_home_delete_request_is_filed_as_the_steward_on_the_hosts_broker_or_refuses_by_name(self):
         broker = mock.Mock()
         broker.file_home_once.return_value = {"id": "r", "ask": "room:1"}
         up = types.SimpleNamespace(host=types.SimpleNamespace(delete_broker=lambda: broker))
-        self.assertEqual(switchboard_rooms._request_home_delete(up, "C:/h/alpha", "a" * 32), {"id": "r", "ask": "room:1"})
-        broker.file_home_once.assert_called_once_with(switchboard_rooms.roomconfig.STEWARD_ID, "C:/h/alpha", "a" * 32)
+        self.assertEqual(switchboard_rooms._request_home_delete(up, ALPHA_HOME, "a" * 32), {"id": "r", "ask": "room:1"})
+        broker.file_home_once.assert_called_once_with(switchboard_rooms.roomconfig.STEWARD_ID, ALPHA_HOME, "a" * 32)
         for server in (types.SimpleNamespace(), types.SimpleNamespace(host=types.SimpleNamespace(delete_broker=lambda: None))):
             with self.assertRaisesRegex(RuntimeError, "not running here"):
-                switchboard_rooms._request_home_delete(server, "C:/h/alpha", "a" * 32)
+                switchboard_rooms._request_home_delete(server, ALPHA_HOME, "a" * 32)
 
     def test_an_unreadable_registry_is_a_named_503_not_a_generic_500(self):
         with mock.patch("room.switchboard_rooms.registry.load", side_effect=registry.RegistryError("rooms.json is not valid")):
@@ -906,7 +916,7 @@ class Lifecycle(Base):
 class MoveHome(Base):
     """P36-17: move_home_core's order, its restores and its refusals, with every effect faked (registry.move_home and room_tasks have
     their own tests)."""
-    OLD, NEW = "C:/h/alpha", "C:/local/TSaR/rooms/alpha"
+    OLD, NEW = ALPHA_HOME, LOCAL_HOME
 
     def setUp(self):
         super().setUp()
@@ -1155,7 +1165,7 @@ def imported_switchboard_names(path):
 
 class CreateFlowRoutes(Base):
     """P46-1: Create Room is a recorded flow; the routes read it and Resume re-enters it."""
-    BODY = {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": False}
+    BODY = {"display_name": "Beta", "project_dir": PROJECT, "scaffold": False}
 
     def create(self, body=None, **kwargs):
         with mock.patch("room.switchboard_rooms.registry.create", return_value=dict(ENTRY, id="beta"), **kwargs):
@@ -1170,7 +1180,7 @@ class CreateFlowRoutes(Base):
         self.assertEqual({key: self.steps(body)[key]["state"] for key in ("check", "scaffold", "registry", "task", "boot", "verify")},
                          {"check": "done", "scaffold": "skipped", "registry": "done", "task": "done", "boot": "done", "verify": "pending"})
         self.assertEqual((body["outcome"], body["room"]["id"], body["scaffold"]), ("running", "beta", None))
-        self.stamp.assert_called_once_with("C:/h/alpha", body["create_id"])
+        self.stamp.assert_called_once_with(ALPHA_HOME, body["create_id"])
         self.flow_watch.assert_called_once()
         self.assertEqual(self.flow_watch.call_args.args[2], body["create_id"])
 
@@ -1180,10 +1190,10 @@ class CreateFlowRoutes(Base):
         def create(**kwargs):
             kwargs["notes"].append("retired room home reused (retained room.log)")
             return dict(ENTRY, id="beta")
-        made = {"group": "beta", "canon_group": "replaced", "git": "ok", "done": [], "replaced_root": "C:/old/beta", "new_root": "C:/p/beta"}
+        made = {"group": "beta", "canon_group": "replaced", "git": "ok", "done": [], "replaced_root": "C:/old/beta", "new_root": PROJECT}
         with mock.patch("room.scaffold.scaffold", return_value=made), mock.patch("room.scaffold_step.observe", return_value=OBSERVED_COMPLETE), \
                 mock.patch("room.switchboard_rooms.registry.create", side_effect=create):
-            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": True})
+            status, body = self.call("POST", "/api/rooms/create", {"display_name": "Beta", "project_dir": PROJECT, "scaffold": True})
         self.assertEqual((status, body["reused"]), (200, ["canon group 'beta': its old root is gone", "retired room home reused (retained room.log)"]))
         self.assertNotIn("C:/old", json.dumps(body["reused"]))
 
@@ -1192,7 +1202,7 @@ class CreateFlowRoutes(Base):
         before = create_steps.STORE.load(made["create_id"])
         status, body = self.call("GET", f"/api/rooms/create?id={made['create_id']}")
         self.assertEqual((status, body["create_id"], body["room_id"]), (200, made["create_id"], "beta"))
-        for text in ("C:/p/beta", "C:/h/alpha", "intent", "applied"):
+        for text in (PROJECT, ALPHA_HOME, "intent", "applied"):
             self.assertNotIn(text, json.dumps(body))
         self.assertEqual(create_steps.STORE.load(made["create_id"])["steps"], before["steps"])
         self.assertEqual(self.call("GET", f"/api/rooms/create?id={'0' * 32}")[0], 404)
@@ -1205,7 +1215,7 @@ class CreateFlowRoutes(Base):
         out = switchboard_rooms.creates_core()
         self.assertEqual(out["skipped"], 0)
         (row,) = [r for r in out["creates"] if r["create_id"] == made["create_id"]]
-        self.assertEqual((row["room_id"], row["project_dir"], set(row)), ("beta", "C:/p/beta", {"create_id", "room_id", "project_dir", "outcome", "ts"}))
+        self.assertEqual((row["room_id"], row["project_dir"], set(row)), ("beta", PROJECT, {"create_id", "room_id", "project_dir", "outcome", "ts"}))
         before = create_steps.STORE.load(made["create_id"])
         switchboard_rooms.creates_core()
         self.assertEqual(create_steps.STORE.load(made["create_id"])["steps"], before["steps"])
@@ -1329,7 +1339,7 @@ class CreateFlowRoutes(Base):
     def test_the_create_route_takes_the_remote_account_and_guest_keys_and_still_refuses_an_unknown_one_by_name(self):
         for key in ("owner", "repo", "git_name", "git_email", "gh_confirm", "account", "roster", "desk_grants", "guest", "guest_thread", "oc_vendor"):
             self.assertIn(key, switchboard_rooms.CREATE_FIELDS)
-        status, body = self.call("POST", "/api/rooms/create", {"display_name": "B", "project_dir": "C:/p/b", "visibility": "public"})
+        status, body = self.call("POST", "/api/rooms/create", {"display_name": "B", "project_dir": P("b"), "visibility": "public"})
         self.assertEqual(status, 400)
         self.assertIn("does not handle ['visibility']", body["error"])
 
@@ -1422,16 +1432,16 @@ class GhAccount(Base):
         gh.login.assert_not_called()
 
     def test_the_client_is_built_with_a_neutral_folder_and_not_a_repo_and_the_products_own_gh_login_folder(self):
-        with mock.patch("room.switchboard_rooms.registry.machine_path", return_value=pathlib.Path("C:/machine/rooms.json")), \
+        with mock.patch("room.switchboard_rooms.registry.machine_path", return_value=MACHINE), \
                 mock.patch("room.gh_remote.machine_config.load", return_value={}), mock.patch("room.switchboard_rooms.gh_remote.Gh") as gh:
             switchboard_rooms._gh()
-        self.assertEqual(gh.call_args.kwargs, {"cwd": str(pathlib.Path("C:/machine")), "config_dir": str(resolve.gh_config_dir()), "account": None})
+        self.assertEqual(gh.call_args.kwargs, {"cwd": str(MACHINE.parent), "config_dir": str(resolve.gh_config_dir()), "account": None})
 
 
 class SeedBundled(Base):
     """P49-27: the switchboard's one-time seed of the TSaR room on the person's clone, through create_core, paused. The trigger file is a temp file
     and config.json's product_root a stub; the create flow runs on the Base fixtures (no real folder, registry, task or credential is touched)."""
-    CLONE = "C:/p/tsar"
+    CLONE = P("tsar")
 
     def setUp(self):
         super().setUp()
@@ -1504,7 +1514,7 @@ class SeedBundled(Base):
     def test_a_room_already_on_the_clone_hands_back_the_one_create_on_it_so_the_page_can_follow_it(self):
         """revw 1096679: the crash between the flow's record and the trigger write, with the row already made, still leaves the create_id readable."""
         mine = self.other_flow(self.CLONE, start_now=False)
-        self.other_flow("C:/p/elsewhere")
+        self.other_flow(P("elsewhere"))
         self.rooms["tsar"] = dict(ENTRY, id="tsar", project_dir=self.CLONE)
         bundled_room.save("pending")
         with self.made() as create:
@@ -1539,7 +1549,7 @@ class SeedBundled(Base):
     def test_a_flow_made_before_the_file_was_written_is_found_by_the_exhaustive_scan_even_past_twenty_records(self):
         mine = self.other_flow(self.CLONE, start_now=False)
         for n in range(25):
-            self.other_flow(f"C:/p/other{n}")
+            self.other_flow(P(f"other{n}"))
         self.assertGreater(len(create_steps.STORE.ids()), create_flow.RECENT_CAP + 1)
         bundled_room.save("pending")
         with self.made() as create:
@@ -1590,7 +1600,7 @@ class SeedBundled(Base):
         self.assertEqual((got["state"], got["create_id"], got["reason"]), ("failed", record["create_id"], "the check said no"))
 
     def test_create_core_without_a_flow_is_todays_call_and_a_given_flow_is_the_one_used(self):
-        body = {"display_name": "Beta", "project_dir": "C:/p/beta", "scaffold": False}
+        body = {"display_name": "Beta", "project_dir": PROJECT, "scaffold": False}
         with self.made():
             made = switchboard_rooms.create_core(body, self.srv.credentials, self.srv.fleet_rows)
             flow = create_steps.new_flow(dict(body, display_name="Gamma"))

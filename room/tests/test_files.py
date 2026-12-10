@@ -22,7 +22,11 @@ from room.writes import RoomError
 
 
 def junction(link, target):
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    """A directory link: a junction on Windows, a symlink where the OS has no junctions."""
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        os.symlink(target, link, target_is_directory=True)
 
 
 class FileOpen(unittest.TestCase):
@@ -117,7 +121,8 @@ class FileOpen(unittest.TestCase):
         self.assertIn("not a drive path", self.refused(r"\\host\share\a.md", 400))
         self.assertIn("not a drive path", self.refused(r"\\?\C:\projects\sample\a.md", 400))
         self.assertIn("not a drive path", self.refused(r"\\.\C:\projects\sample\a.md", 400))
-        self.assertIn("alternate data stream", self.refused(self.write(self.root / "docs" / "s.txt", "x") + ":hidden", 400))
+        if os.name == "nt":     # an alternate data stream is a Windows path form
+            self.assertIn("alternate data stream", self.refused(self.write(self.root / "docs" / "s.txt", "x") + ":hidden", 400))
 
     def test_empty_nul_and_control_paths_are_refused(self):
         for bad in ("", "   ", str(self.root) + "\\a\x00.md", str(self.root) + "\\a\n.md"):

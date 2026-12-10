@@ -348,13 +348,13 @@ class Requests:
         ws = os.path.abspath(str(self.occ.seating.workspace(chair)))
         path = os.path.abspath(doc if os.path.isabs(doc) else os.path.join(ws, doc))
         nc = os.path.normcase
-        parent, base = nc(os.path.dirname(path)), nc(os.path.basename(path))
+        parent, base = nc(os.path.dirname(path)), os.path.basename(path).lower()   # the name namespace folds on every OS; the path does not
         if resolve.chair_work_path(path, self.chairs_root) == chair:       # a structured path, as given (oc room:16388)
             return path
-        if (parent == nc(os.path.join(ws, "_scratch", "handoff")) and base.startswith(nc(f"{chair}_"))
+        if (parent == nc(os.path.join(ws, "_scratch", "handoff")) and base.startswith(chair.lower() + "_")
                 and base.endswith(".md")):
             return path
-        if cur.session_id and parent == nc(ws) and base == nc(f"handoff_{str(cur.session_id)[:8]}.md"):
+        if cur.session_id and parent == nc(ws) and base == f"handoff_{str(cur.session_id)[:8]}.md".lower():
             return path                     # pending orders written before the full-id lifecycle path was installed
         raise self._refuse(chair, source, f"handoff document {path} is not {chair}'s: it goes in {chair}'s own work "
                                           f"folder, in {os.path.join(ws, '_scratch', 'handoff')} named {chair}_*.md, "

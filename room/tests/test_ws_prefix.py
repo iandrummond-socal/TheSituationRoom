@@ -6,6 +6,7 @@ workspace is spelled LITERALLY here: under a sandbox or a worktree config.REPO i
 
     python -m unittest room.tests.test_ws_prefix
 """
+import os
 import unittest
 
 from room import config, rules
@@ -81,7 +82,10 @@ class StaticJail(unittest.TestCase):
             except urllib.error.HTTPError as e:
                 return e.code
         self.assertEqual(status("/web/room.js"), 200)
-        for path in ("/web/../room/rules.py", "/web/..\\room\\rules.py", "/web/../web-sibling/x.js"):
+        paths = ["/web/../room/rules.py", "/web/../web-sibling/x.js"]
+        if os.name == "nt":     # a backslash is a separator only there; on POSIX it is one file name (404, not a traversal)
+            paths.append("/web/..\\room\\rules.py")
+        for path in paths:
             with self.subTest(path=path):
                 self.assertEqual(status(path), 403)
 

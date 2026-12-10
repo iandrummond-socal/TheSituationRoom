@@ -147,7 +147,7 @@ class RoomLifecycle(unittest.TestCase):
         self.refused("cc6", "sha256", op="request", review_id="r2", paths=[{"path": "room/a.py", "sha": "abc"}])
         self.refused("cc6", "sha256", op="request", review_id="r2", paths=[{"path": "room/a.py", "sha": A + "\n"}])
         self.refused("cc6", "named twice", op="request", review_id="r2",
-                     paths=[{"path": "room/a.py", "sha": A}, {"path": "room/./A.py", "sha": B}])
+                     paths=[{"path": "room/a.py", "sha": A}, {"path": "room/./a.py", "sha": B}])      # one file, two spellings (a dot segment folds everywhere)
         self.refused("cc6", "review_id", op="request", review_id="r2\n", paths=[{"path": "room/a.py", "sha": A}])
         self.refused("cc6", "missing", op="result", review_id="r1", paths=[{"path": "room/a.py", "sha": A}])
         self.assertEqual(self.due(), [("room/a.py", A)], "nothing refused reached the card")

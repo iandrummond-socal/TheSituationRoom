@@ -225,7 +225,11 @@ class _Stop(Exception):
 
 def _where(repo, w):
     """The directory a worktree op runs in: the repo for the main checkout, else the view's path joined to it (a path outside the repo stays absolute)."""
-    return repo if w["path"] == "." else os.path.join(repo, w["path"]).replace("\\", "/")
+    path = w["path"]
+    if path == ".":
+        return repo
+    # A drive-spelled path is absolute even where os.path.isabs says no (POSIX), as the rest of the room reads them.
+    return (path if os.path.isabs(path) or re.match(r"[A-Za-z]:[\\/]", path) else os.path.join(repo, path)).replace("\\", "/")
 
 
 def _refuse_sibling_root():

@@ -25,7 +25,8 @@ KEYS = ("path", "via")
 VIAS = ("list",)
 DOC_EXT = frozenset((".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv", ".rtf", ".odt",
                      ".png", ".jpg", ".jpeg", ".gif", ".webp"))
-DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]")
+# A path that names the local disk in this platform's spelling: a drive path on Windows, a leading slash on POSIX.
+DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]" if os.name == "nt" else r"^/")
 CONTROL = re.compile(r"[\x00-\x1f]")
 ENV_TEMPLATE = (".example", ".sample", ".template", ".dist")          # they hold no secrets and the owner opens them
 SECRET_EXT = frozenset((".pem", ".key", ".ppk", ".p12", ".pfx", ".jks", ".keystore"))
@@ -58,7 +59,7 @@ def check_path(path, roots=None):
         raise RoomError(400, "path is too long or holds a control character")
     if not DRIVE_PATH.match(path):
         raise RoomError(400, f"{path!r} is not a drive path (a share, a device or a relative path is never opened)")
-    if ":" in path[2:]:
+    if os.name == "nt" and ":" in path[2:]:
         raise RoomError(400, f"{path!r} names an alternate data stream")
     target = os.path.realpath(path)                        # links and junctions resolve BEFORE any secret test
     if (roots or resolve.Roots(None)).secret(resolve.real(target)):

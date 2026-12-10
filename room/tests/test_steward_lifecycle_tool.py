@@ -4,6 +4,7 @@ status is a fresh read that writes no intent. The switchboard call (steward_link
     python -m unittest room.tests.test_steward_lifecycle_tool
 """
 import json
+import os
 import pathlib
 import tempfile
 import unittest
@@ -17,7 +18,20 @@ TOML = f'[chairs.oc]\nvendor = "claude"\nroles = ["OC"]\narc = "{ARC}"\n[chairs.
 RID = "0123456789abcdef0123456789abcdef"
 OP = "fedcba9876543210fedcba9876543210"
 CID = "aabbccddeeff00112233445566778899"
-FULL = {"canon_foundation": "C:/canon/A", "arc": "Proj", "scaffold": True, "start_now": False, "owner": "octo", "repo": "proj", "git_name": "Octo Cat",
+# Paths the echoed reply is compared with through registry.same_path: a drive path is not absolute on POSIX, so the
+# fixtures are spelled per platform and realpath'd (the registry also insists on a canonical absolute path).
+PROJECT = "C:/work/proj" if os.name == "nt" else os.path.realpath("/tmp/work/proj")
+PROJECT_TWO = "C:/work/two" if os.name == "nt" else os.path.realpath("/tmp/work/two")
+FOUNDATION = "C:/canon/A" if os.name == "nt" else os.path.realpath("/tmp/canon/A")
+DERIVED = os.path.join(PROJECT, "canon", "foundation")
+# The Windows spellings below prove the registry's case-and-separator normalization; on POSIX the equivalent is a
+# dot segment, which the same resolver folds to the same canonical path.
+FOUNDATION_EQ = "c:\\CANON\\a" if os.name == "nt" else FOUNDATION + "/./"
+FOUNDATION_DOT = "C:/canon/./A/" if os.name == "nt" else FOUNDATION + "/./"
+DERIVED_EQ = "c:\\WORK\\proj\\canon\\foundation" if os.name == "nt" else DERIVED + "/./"
+OLD_HOME = "C:/old/alpha-room" if os.name == "nt" else os.path.realpath("/tmp/old/alpha-room")
+
+FULL = {"canon_foundation": FOUNDATION, "arc": "Proj", "scaffold": True, "start_now": False, "owner": "octo", "repo": "proj", "git_name": "Octo Cat",
         "git_email": "octo@example.com", "gh_confirm": {"login": "octo-cat_1"}, "account": "main", "roster": ["DESK", "VAL"], "desk_grants": ["delete"],
         "guest": "briefcx", "guest_thread": "t1", "oc_vendor": "codex"}      # every Create-form field, each of the type the form posts
 
@@ -109,7 +123,7 @@ class Tool(unittest.TestCase):
 
     def create(self, **args):
         return self.room.call("oc", "room_lifecycle", {"op": "create", "reason": "new project", "display_name": " Proj ",
-                                                       "project_dir": "C:/work/proj", **args})
+                                                       "project_dir": PROJECT, **args})
 
     def outcomes(self):
         return [e["meta"] for e in self.log.since(0) if (e.get("meta") or {}).get("event") == "steward_action"]
@@ -210,12 +224,10 @@ class Tool(unittest.TestCase):
             self.use(op="unregister", receipt_id=RID)
         self.assertEqual(self.outcomes()[-1]["outcome"], "refused")
 
-    OLD_HOME = "C:/old/alpha-room"
-
     def reply_move(self, **over):
         """The switchboard's move answer for room alpha: the row now at the registry's default home, the old one as `from`."""
         new = registry.default_home("alpha")
-        result = {"room": {"id": "alpha", "room_home": new}, "from": self.OLD_HOME, "to": new, "tasks": {"id": "alpha", "run": "migrated"},
+        result = {"room": {"id": "alpha", "room_home": new}, "from": OLD_HOME, "to": new, "tasks": {"id": "alpha", "run": "migrated"},
                   "started": "ok", "boot_id_before": "b0", **over}
         self.reply = lambda b: (200, {"op": b["op"], "room": b["room"], "receipt_id": b["receipt_id"], "reason": b["reason"],
                                       "boot_id_before": "b0", "op_id": None, "result": result})
@@ -231,15 +243,15 @@ class Tool(unittest.TestCase):
         self.assertEqual((rec["outcome"], json.loads(rec["detail"])), ("ok", {"op_id": None, "before": "b0"}))
 
     def test_move_home_undo_names_the_home_it_returns_to_and_move_home_takes_none(self):
-        new = self.reply_move(**{"from": registry.default_home("alpha"), "to": self.OLD_HOME,
-                                 "room": {"id": "alpha", "room_home": self.OLD_HOME}})
-        out = self.use(op="move_home_undo", home=self.OLD_HOME, receipt_id=RID)
+        new = self.reply_move(**{"from": registry.default_home("alpha"), "to": OLD_HOME,
+                                 "room": {"id": "alpha", "room_home": OLD_HOME}})
+        out = self.use(op="move_home_undo", home=OLD_HOME, receipt_id=RID)
         self.assertEqual(self.fake.call_args.args[0], {"op": "move_home_undo", "room": "alpha", "receipt_id": RID, "reason": "stuck",
-                                                      "home": self.OLD_HOME})
+                                                      "home": OLD_HOME})
         self.assertNotIn("outcome", out)
-        self.assertNotEqual(new, self.OLD_HOME)
+        self.assertNotEqual(new, OLD_HOME)
         before = self.fake.call_count
-        for args in ({"op": "move_home", "home": self.OLD_HOME}, {"op": "move_home_undo"}, {"op": "move_home_undo", "home": 5},
+        for args in ({"op": "move_home", "home": OLD_HOME}, {"op": "move_home_undo"}, {"op": "move_home_undo", "home": 5},
                      {"op": "move_home_undo", "home": ""}, {"op": "move_home_undo", "home": "old/alpha-room"}):
             with self.subTest(args=args), self.assertRaises(mcp.ToolError):
                 self.use(receipt_id="2" * 32, **args)
@@ -277,7 +289,7 @@ class Tool(unittest.TestCase):
         out = self.create(receipt_id=RID, arc="Proj")
         [call] = self.fake.call_args_list
         self.assertEqual(call.args, ({"op": "create", "receipt_id": RID, "reason": "new project", "display_name": " Proj ",
-                                      "project_dir": "C:/work/proj", "arc": "Proj"}, link.ROOM_PATH, 120))
+                                      "project_dir": PROJECT, "arc": "Proj"}, link.ROOM_PATH, 120))
         self.assertEqual((out["room"], out["answer"]["result"]["room"]["id"]), ("proj", "proj"))
         [rec] = self.outcomes()
         self.assertEqual((rec["outcome"], json.loads(rec["detail"])), ("ok", {"created": "proj", "create_id": CID}))
@@ -296,7 +308,7 @@ class Tool(unittest.TestCase):
         self.fake.assert_not_called()
 
     def test_a_create_reply_that_does_not_echo_the_request_stays_unknown_and_names_how_to_reconcile(self):
-        bad = ({"row": {"display_name": "Other"}}, {"row": {"project_dir": "C:/work/elsewhere"}}, {"row": {"id": "Proj"}},
+        bad = ({"row": {"display_name": "Other"}}, {"row": {"project_dir": os.path.join(PROJECT, "elsewhere")}}, {"row": {"id": "Proj"}},
                {"row": {"id": "bad id"}}, {"row": {"arc": "proj_two"}}, {"row": {"canon_foundation": "C:/canon/A"}},
                {"row": {"port": "8801"}}, {"task_error": 5})
         for n, over in enumerate(bad):
@@ -323,25 +335,26 @@ class Tool(unittest.TestCase):
     def test_an_omitted_canon_foundation_echoes_as_null_or_the_scaffolded_projects_own_default_and_nothing_else(self):
         """qc_a 1008968: Registry.prepare gives a scaffolded project canon_foundation = <project_dir>/canon/foundation when the request named none, so the
         row reads that, not null. The fixture takes the server's word here (the row override), never derives it from the request."""
-        for n, row in enumerate(({"canon_foundation": "C:/work/proj/canon/foundation"}, {"canon_foundation": "c:\\WORK\\proj\\canon\\foundation"}, {})):
+        for n, row in enumerate(({"canon_foundation": DERIVED}, {"canon_foundation": DERIVED_EQ}, {})):
             self.reply = lambda b, row=row: (200, self.created(b, row, scaffold={"group": "g"}))
             self.create(receipt_id=f"{n + 80:032x}", scaffold=True)      # the default, the same place under the registry's normalization, and null: all the request's own
-        for n, other in enumerate(("C:/work/other/canon/foundation", "C:/work/proj/canon", "C:/canon/A")):
+        for n, other in enumerate((os.path.join(os.path.dirname(PROJECT), "other", "canon", "foundation"),
+                                   os.path.join(PROJECT, "canon"), FOUNDATION)):
             self.reply = lambda b, other=other: (200, self.created(b, {"canon_foundation": other}, scaffold={"group": "g"}))
             with self.subTest(other=other), self.assertRaisesRegex(mcp.ToolError, "without the expected echo"):
                 self.create(receipt_id=f"{n + 90:032x}", scaffold=True)
-        self.reply = lambda b: (200, self.created(b, {"canon_foundation": "C:/work/proj/canon/foundation"}, scaffold={"group": "g"}))
+        self.reply = lambda b: (200, self.created(b, {"canon_foundation": DERIVED}, scaffold={"group": "g"}))
         with self.assertRaisesRegex(mcp.ToolError, "without the expected echo"):      # a named foundation is still compared to itself, never to the default
-            self.create(receipt_id="a" * 32, canon_foundation="C:/canon/A")
-        self.reply = lambda b: (200, self.created(b, {"canon_foundation": "C:/work/proj/canon/foundation"}, scaffold=None))
+            self.create(receipt_id="a" * 32, canon_foundation=FOUNDATION)
+        self.reply = lambda b: (200, self.created(b, {"canon_foundation": DERIVED}, scaffold=None))
         for n, asked in enumerate(({"scaffold": False}, {})):      # revw 1009241: no scaffold made, so the default is not the registry's to set: null only
             with self.subTest(asked=asked), self.assertRaisesRegex(mcp.ToolError, "without the expected echo"):
                 self.create(receipt_id=f"{n + 176:032x}", **asked)
 
     def test_a_create_whose_arc_foundation_and_scaffold_were_asked_for_is_echoed_against_them(self):
-        self.create(receipt_id="4" * 32, arc="Proj", canon_foundation="C:/canon/A", scaffold=True)
-        self.reply = lambda b: (200, self.created(b, {"canon_foundation": "c:\\CANON\\a"}))
-        self.create(receipt_id="5" * 32, arc="Proj", canon_foundation="C:/canon/A")      # the registry's own normalization, not a string compare
+        self.create(receipt_id="4" * 32, arc="Proj", canon_foundation=FOUNDATION, scaffold=True)
+        self.reply = lambda b: (200, self.created(b, {"canon_foundation": FOUNDATION_EQ}))
+        self.create(receipt_id="5" * 32, arc="Proj", canon_foundation=FOUNDATION)      # the registry's own normalization, not a string compare
         self.assertEqual([o["outcome"] for o in self.outcomes()], ["ok", "ok"])
 
     def test_a_create_whose_task_was_not_ensured_is_partial_with_the_id_first_and_replays_as_partial(self):
@@ -375,7 +388,7 @@ class Tool(unittest.TestCase):
     def test_a_create_with_the_whole_form_sends_every_field_and_digests_each_one(self):
         out = self.create(receipt_id=RID, **FULL)
         [call] = self.fake.call_args_list
-        self.assertEqual(call.args, ({"op": "create", "receipt_id": RID, "reason": "new project", "display_name": " Proj ", "project_dir": "C:/work/proj",
+        self.assertEqual(call.args, ({"op": "create", "receipt_id": RID, "reason": "new project", "display_name": " Proj ", "project_dir": PROJECT,
                                       **FULL}, link.ROOM_PATH, 120))
         self.assertEqual((out["room"], out["create_id"]), ("proj", CID))
         for key, other in (("start_now", True), ("owner", "else"), ("repo", "else"), ("git_name", "Else"), ("git_email", "e@example.com"),
@@ -500,8 +513,8 @@ class Tool(unittest.TestCase):
         self.reply = None
         with self.assertRaisesRegex(mcp.ToolError, "no outcome.*rooms tool.*not proof.*do not rerun"):
             self.create(receipt_id=RID, arc="Proj")
-        for args in ({"arc": "Other"}, {}, {"arc": "Proj", "scaffold": True}, {"arc": "Proj", "canon_foundation": "C:/canon/A"},
-                     {"arc": "Proj", "project_dir": "C:/work/two"}, {"arc": "Proj", "display_name": "Two"}):
+        for args in ({"arc": "Other"}, {}, {"arc": "Proj", "scaffold": True}, {"arc": "Proj", "canon_foundation": FOUNDATION},
+                     {"arc": "Proj", "project_dir": PROJECT_TWO}, {"arc": "Proj", "display_name": "Two"}):
             with self.subTest(args=args), self.assertRaisesRegex(mcp.ToolError, "different action"):
                 self.create(receipt_id=RID, **args)
 
@@ -534,7 +547,7 @@ class Tool(unittest.TestCase):
         self.assertEqual(self.outcomes(), [])
 
     def test_a_set_foundation_echoes_as_the_same_place_under_the_registrys_normalization_and_a_clear_echoes_null(self):
-        for n, (asked, echoed) in enumerate((("C:/canon/A", "C:\\canon\\A"), ("C:/canon/A", "c:\\CANON\\a"), ("C:/canon/./A/", "C:\\canon\\A"),
+        for n, (asked, echoed) in enumerate(((FOUNDATION, FOUNDATION_EQ), (FOUNDATION, FOUNDATION_EQ), (FOUNDATION_DOT, FOUNDATION),
                                              (None, None))):
             self.reply = lambda b, echoed=echoed: (200, {
                 "op": b["op"], "room": b["room"], "receipt_id": b["receipt_id"], "reason": b["reason"], "boot_id_before": None, "op_id": None,

@@ -17,7 +17,7 @@ class TrashMove(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = pathlib.Path(temp.name)
+        self.root = pathlib.Path(os.path.realpath(temp.name))     # the real spelling: /var is a link on macOS
         self.repo = self.root / "repo"
         (self.repo / ".git").mkdir(parents=True)
         self.wt = self.repo / "_scratch" / "wt" / "mine"
@@ -279,7 +279,7 @@ class TrashPrune(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = pathlib.Path(temp.name)
+        self.root = pathlib.Path(os.path.realpath(temp.name))     # the real spelling: /var is a link on macOS
         self.repo = self.root / "repo"
         self.trash = self.repo / "trash"
         self.trash.mkdir(parents=True)
@@ -433,7 +433,7 @@ class MoveCreated(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = pathlib.Path(temp.name)
+        self.root = pathlib.Path(os.path.realpath(temp.name))     # the real spelling: /var is a link on macOS
         self.project = self.root / "steward" / "workspace"
         self.project.mkdir(parents=True)
         self.folder = self.root / "made"
@@ -543,7 +543,7 @@ class MoveCreatedRealScaffold(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = pathlib.Path(temp.name)
+        self.root = pathlib.Path(os.path.realpath(temp.name))     # the real spelling: /var is a link on macOS
         self.project = self.root / "steward" / "workspace"
         self.project.mkdir(parents=True)
         self.folder = self.root / "made"

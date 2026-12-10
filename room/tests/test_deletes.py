@@ -23,7 +23,7 @@ ARC, ROOM, UID, TOKEN = "T_arc", "tsar", 42, "123456789:AAEhBP0av28AAAAAAAAAAAAA
 class Base(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = pathlib.Path(self._tmp.name)
+        self.tmp = pathlib.Path(os.path.realpath(self._tmp.name))       # /var is a link on macOS
         self.addCleanup(self._tmp.cleanup)
         self.store, self.log = Store(), db.Log(self.tmp / "room.db")
         self.addCleanup(self.log.close)

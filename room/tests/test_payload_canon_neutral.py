@@ -61,7 +61,9 @@ class Neutral(unittest.TestCase):
         for name, rel in PINNED.items():
             with self.subTest(source=name):
                 self.assertRegex(pins[name], r"^[0-9a-f]{64}$")
-                self.assertEqual(pins[name], hashlib.sha256((ROOT / rel).read_bytes()).hexdigest())
+                # The card was pinned from a CRLF checkout; git hands this one LF, so hash the file in the pinned form.
+                data = (ROOT / rel).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                self.assertEqual(pins[name], hashlib.sha256(data).hexdigest())
 
     def test_a_card_that_carries_no_review_pass_says_it_is_unreviewed(self):
         review = re.search(r"^review: (.*)$", read(CARD), re.M).group(1)

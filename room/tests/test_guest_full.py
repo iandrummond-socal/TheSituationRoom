@@ -231,9 +231,15 @@ class Canon(GuestFull):
             (root / "outside").mkdir()
             (root / "outside" / "secret.md").write_text("secret", encoding="utf-8")
             junction = root / "canon" / "link"
-            done = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(root / "outside")], capture_output=True)
-            if done.returncode != 0:
-                self.skipTest("no junction on this box")
+            if os.name == "nt":
+                done = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(root / "outside")], capture_output=True)
+                if done.returncode != 0:
+                    self.skipTest("no junction on this box")
+            else:
+                try:
+                    junction.symlink_to(root / "outside", target_is_directory=True)   # the POSIX form of a junction
+                except OSError:
+                    self.skipTest("no symlink on this box")
             with mock.patch.object(config, "REPO", root), mock.patch.object(config, "PROJECT_DIR", root):
                 self.assertEqual(canon.read_repo_canon("real/ok.md")["text"], "fine")
                 with self.assertRaises(canon.CanonError):

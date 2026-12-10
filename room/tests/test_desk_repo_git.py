@@ -38,6 +38,7 @@ class DeskRepoGit(Frozen):
         self.held = ("DESK",)
         self.root = str(self.proj).replace("\\", "/")
         self.w1 = str(self.wt).replace("\\", "/")
+        self.outside = "C:/outside/x" if os.name == "nt" else os.path.realpath("/tmp/outside/x")   # an absolute path off the repo
 
     def call(self, command, cwd=None, held=None, workspace=None):
         return rules._desk_repo_git("Bash", {"command": command}, self.held if held is None else held,
@@ -120,7 +121,7 @@ class DeskRepoGit(Frozen):
                      "worktree add /projects/sample/tsar/_scratch/wt/w2 -b w2 HEAD", "branch -fd old", "rebase -x calc main",
                      "rebase --exec calc main", "fetch --upload-pack=calc origin", "pull --receive-pack=calc origin",
                      "diff --output=out.txt", "diff --ext-diff", "log --textconv", "merge --no-verify w1", "checkout -- room/ordinary.py",
-                     "stash drop", "stash clear", "fetch https://example.com/r.git", "add ../outside", "add C:/outside/x",
+                     "stash drop", "stash clear", "fetch https://example.com/r.git", "add ../outside", f"add {self.outside}",
                      "worktree add -f ../x", "-c core.fsmonitor=calc status", "status ; calc", "status $x"):
             with self.subTest(tail):
                 self.assertIsNone(self.call(f"git -C {self.w1} {tail}"), tail)

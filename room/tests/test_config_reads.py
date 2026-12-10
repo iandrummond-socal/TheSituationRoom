@@ -406,7 +406,7 @@ class DeskLiteralReads(Frozen):
         super().setUp()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.repo = pathlib.Path(folder.name)
+        self.repo = pathlib.Path(os.path.realpath(folder.name))     # the real spelling: /var is a link on macOS
         (self.repo / "room").mkdir()
         for name in ("room/rules.py", "room/roles.toml", "AGENTS.md", "untracked.txt"):
             (self.repo / name).write_text("fixture", encoding="utf-8")
@@ -1259,7 +1259,10 @@ class SkillHashReads(Frozen):
 
     def test_an_ls_through_a_junction_out_of_the_roots_is_not_lifted(self):
         """A junction needs no privilege, so this runs on an account that cannot make symlinks (the test below skips there)."""
-        import _winapi
+        try:
+            import _winapi
+        except ImportError:
+            self.skipTest("junctions are Windows-only")
         junction = self.claude / "out"
         _winapi.CreateJunction(str(pathlib.Path(self.settings).parent), str(junction))
         for command in (f"ls -la {junction.as_posix()}", f"ls -la {junction.as_posix()}/settings.json"):

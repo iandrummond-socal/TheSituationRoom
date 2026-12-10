@@ -18,7 +18,7 @@ class RegistryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = pathlib.Path(self.temp.name)
+        self.root = pathlib.Path(os.path.realpath(self.temp.name))       # /var is a link on macOS
         self.path = self.root / "rooms.json"
         self.path.write_text(json.dumps({"version": 1, "rooms": {"tsar": dict(HISTORIC_TSAR)}}), encoding="utf-8")
         local = mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "local")})
@@ -164,7 +164,9 @@ class RegistryTests(unittest.TestCase):
             registry.create("Theta Again", str(project), arc=entry["id"], path=self.path)      # an explicit arc keeps the refusal; a generated id skips the home (P46-24)
         good = json.loads(self.path.read_text(encoding="utf-8"))
         live = HISTORIC_TSAR["room_home"]
-        for bad in ("oops", ["relative/home"], [entry["room_home"], entry["room_home"].upper()], [live]):
+        # The duplicate is spelled the way this platform's path comparison sees it: case-folded on Windows, exact on POSIX.
+        duplicate = [entry["room_home"], entry["room_home"].upper() if os.name == "nt" else entry["room_home"]]
+        for bad in ("oops", ["relative/home"], duplicate, [live]):
             self.path.write_text(json.dumps(dict(good, retired_homes=bad)), encoding="utf-8")
             with self.assertRaises(registry.RegistryError, msg=repr(bad)):
                 registry.load(self.path)

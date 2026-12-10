@@ -1,6 +1,7 @@
 """DB ledger behavior on isolated fixture databases and export directories."""
 import copy
 import json
+import os
 import pathlib
 import tempfile
 import types
@@ -35,7 +36,7 @@ def fixture():
 class LedgerCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = pathlib.Path(self.tmp.name)
+        self.root = pathlib.Path(os.path.realpath(self.tmp.name))       # /var is a link on macOS
         self.log = db.Log(self.root / "fixture.db")
         self.store = Store()
         db.record(self.log, self.store, frm="jake", to=["room"], kind="say", arc="T_arc", body="fixture authorization")

@@ -186,6 +186,8 @@ def _plain_under(root, path):
         try:
             if os.path.islink(here) or getattr(os.lstat(here), "st_file_attributes", 0) & REPARSE:
                 return False
+        except FileNotFoundError:
+            return True                                 # a missing component is named "missing" by check_file, not a link
         except OSError:
             return False
     return True

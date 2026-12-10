@@ -18,6 +18,11 @@ PUB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEKEY tsar:test"
 HOST_KEYS = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGITHUB\necdsa-sha2-nistp256 AAAAE2VjZHNhGITHUB\n"
 
 
+def program(argv0):
+    """The engine names its fixed programs by Windows absolute path; on POSIX basename keeps the backslashes."""
+    return os.path.basename(str(argv0).replace("\\", "/")).lower()
+
+
 class Fakes:
     """A stand-in for subprocess.run: ssh-keygen writes a key pair, the rest answer from `answers`."""
 
@@ -26,7 +31,7 @@ class Fakes:
 
     def __call__(self, argv, **kw):
         self.calls.append((list(argv), kw))
-        exe = os.path.basename(argv[0]).lower()
+        exe = program(argv[0])
         if exe == "ssh-keygen.exe" and "-l" not in argv:
             if self.answers.get("keygen_fails"):
                 return subprocess.CompletedProcess(argv, 1, "", "keygen exploded")
@@ -47,7 +52,7 @@ class Fakes:
         raise AssertionError(f"unexpected program {argv}")
 
     def programs(self):
-        return [os.path.basename(c[0][0]).lower() for c in self.calls]
+        return [program(c[0][0]) for c in self.calls]
 
 
 class Store(unittest.TestCase):
@@ -256,7 +261,7 @@ class Register(Store):
         with mock.patch.dict(os.environ, {"GH_HOST": "ghe.evil.example", "GH_TOKEN": "tok"}):
             keystore.register("o__r")
             keystore.verify("o__r")
-        gh_calls = [c for c in self.fakes.calls if os.path.basename(c[0][0]).lower() == "gh.exe"]
+        gh_calls = [c for c in self.fakes.calls if program(c[0][0]) == "gh.exe"]
         self.assertEqual(len(gh_calls), 2)                                     # the key post and the host pin
         for argv, kw in gh_calls:
             self.assertEqual(argv[1:4], ["api", "--hostname", "github.com"])

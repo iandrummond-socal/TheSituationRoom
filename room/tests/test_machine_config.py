@@ -17,6 +17,11 @@ from unittest import mock
 from room import machine_config, registry
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+# A drive path is not absolute on POSIX, so the fixture folders are spelled per platform.
+CODEX_ROOM = "D:\\Programs\\codex-room" if os.name == "nt" else os.path.realpath("/tmp/Programs/codex-room")
+CODEX_HOME = "D:\\codex" if os.name == "nt" else os.path.realpath("/tmp/codex")
+WORK = "D:\\work" if os.name == "nt" else os.path.realpath("/tmp/work")
+OVER = "E:\\over" if os.name == "nt" else os.path.realpath("/tmp/over")
 
 
 class Base(unittest.TestCase):
@@ -70,19 +75,19 @@ class Load(Base):
         for value in ('"-x"', '"a b"', '""', '7', 'null', '"%s"' % ("a" * 40)):
             self.refused('{"gh_account": %s}' % value, "gh_account", "must be a GitHub login")
 
-    PIN = {"exe": "D:\\Programs\\codex-room\\0.164.0\\codex.exe", "exe_sha256": "6F" * 32, "schema_sha256": "70" * 32}
+    PIN = {"exe": os.path.join(CODEX_ROOM, "0.164.0", "codex.exe"), "exe_sha256": "6F" * 32, "schema_sha256": "70" * 32}
 
     def test_every_known_key_has_its_own_check(self):
         self.assertEqual(set(machine_config.CHECKS), set(machine_config.KEYS))
 
     def test_codex_home_and_a_complete_codex_pin_are_optional_and_returned_as_given(self):
-        self.write(json.dumps({"codex_home": "D:\\Programs\\codex-room", "codex_pin": self.PIN}))
-        self.assertEqual(machine_config.load(self.path), {"codex_home": "D:\\Programs\\codex-room", "codex_pin": self.PIN})
+        self.write(json.dumps({"codex_home": CODEX_ROOM, "codex_pin": self.PIN}))
+        self.assertEqual(machine_config.load(self.path), {"codex_home": CODEX_ROOM, "codex_pin": self.PIN})
         self.refused('{"codex_home": "relative"}', "codex_home", "absolute")
 
     def test_projects_root_is_an_optional_absolute_path_and_a_bad_one_refuses_by_name(self):
-        self.write(json.dumps({"projects_root": "D:\\work"}))
-        self.assertEqual(machine_config.load(self.path), {"projects_root": "D:\\work"})
+        self.write(json.dumps({"projects_root": WORK}))
+        self.assertEqual(machine_config.load(self.path), {"projects_root": WORK})
         for value in ('"relative"', '"C:projects"', '7', 'null', '["D:\\\\work"]'):
             self.refused('{"projects_root": %s}' % value, "projects_root", "absolute")
         self.assertNotIn("projects_root", machine_config.REQUIRED)
@@ -219,8 +224,8 @@ class ConfigImport(Base):
 
     def test_the_codex_keys_reach_config_and_are_none_and_empty_without_them(self):
         code = "from room import config; print(config.CODEX_HOME, sorted(config.CODEX_PIN))"
-        pin = {"exe": "D:\\codex\\codex.exe", "exe_sha256": "6F" * 32, "schema_sha256": "70" * 32}
-        for text, want in ((json.dumps({"codex_home": "D:\\codex", "codex_pin": pin}), "D:\\codex ['exe', 'exe_sha256', 'schema_sha256']"), ("{}", "None []")):
+        pin = {"exe": os.path.join(CODEX_HOME, "codex.exe"), "exe_sha256": "6F" * 32, "schema_sha256": "70" * 32}
+        for text, want in ((json.dumps({"codex_home": CODEX_HOME, "codex_pin": pin}), f"{CODEX_HOME} ['exe', 'exe_sha256', 'schema_sha256']"), ("{}", "None []")):
             self.write(text)
             env = {key: value for key, value in os.environ.items() if not key.startswith("ROOM_")}
             env.update(ROOM_MACHINE_CONFIG=str(self.path), ROOM_HOME=str(self.dir / "home"), ROOM_ID="tsar")
@@ -229,8 +234,8 @@ class ConfigImport(Base):
 
     def test_the_projects_root_is_the_env_else_the_file_else_none(self):
         code = "from room import config, resolve; print(config.PROJECTS_ROOT_CFG, resolve.PROJECTS_ROOT)"
-        for text, over, want in ((json.dumps({"projects_root": "D:\\work"}), None, "D:\\work D:\\work"), ("{}", None, "None None"),
-                                 (json.dumps({"projects_root": "D:\\work"}), "E:\\over", "D:\\work E:\\over")):
+        for text, over, want in ((json.dumps({"projects_root": WORK}), None, f"{WORK} {WORK}"), ("{}", None, "None None"),
+                                 (json.dumps({"projects_root": WORK}), OVER, f"{WORK} {OVER}")):
             self.write(text)
             env = {key: value for key, value in os.environ.items() if not key.startswith("ROOM_")}
             env.update(ROOM_MACHINE_CONFIG=str(self.path), ROOM_HOME=str(self.dir / "home"), ROOM_ID="tsar")

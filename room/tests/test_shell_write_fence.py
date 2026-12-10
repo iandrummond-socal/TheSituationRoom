@@ -11,10 +11,20 @@ import tempfile
 from room import config, rules
 from room.tests.test_roles import Frozen
 
-REPO = r"C:\projects\sample\tsar"
-OUT = r"C:\Windows\Temp\probe.txt"
-OUT_MSYS = "/c/Windows/Temp/probe.txt"
-SRC = r"C:\projects\sample\tsar\_scratch\engi2\src.txt"
+WINDOWS = os.name == "nt"
+# A drive path is not absolute on POSIX, so the tree, the outside target and the operands are spelled per platform.
+# Git Bash's /c/x is a drive spelling on Windows; on POSIX the outside path is already absolute.
+REPO = r"C:\projects\sample\tsar" if WINDOWS else os.path.realpath("/tmp/projects/sample/tsar")
+OUT = r"C:\Windows\Temp\probe.txt" if WINDOWS else os.path.realpath("/tmp/windows/temp/probe.txt")
+OUT_MSYS = "/c/Windows/Temp/probe.txt" if WINDOWS else OUT
+OUT_DIR = (r"C:\Windows\Temp\probe_dir" if WINDOWS else os.path.join(os.path.dirname(OUT), "probe_dir"))
+WIN_DIR = r"C:\Windows" if WINDOWS else os.path.realpath("/tmp/windows")
+WIN_DIR_MSYS = "/c/Windows" if WINDOWS else WIN_DIR
+SECRET = REPO + (r"-room\state\seats.json" if WINDOWS else "-room/state/seats.json")
+SRC = REPO + (r"\_scratch\engi2\src.txt" if WINDOWS else "/_scratch/engi2/src.txt")
+DST = REPO + (r"\_scratch\engi2\dst.txt" if WINDOWS else "/_scratch/engi2/dst.txt")
+A = REPO + (r"\_scratch\engi2\a.txt" if WINDOWS else "/_scratch/engi2/a.txt")
+B = REPO + (r"\_scratch\engi2\b.txt" if WINDOWS else "/_scratch/engi2/b.txt")
 
 # (tool, command) pairs that write with an operand outside the tree: each must ask.
 OUTSIDE_WRITES = (
@@ -26,28 +36,28 @@ OUTSIDE_WRITES = (
     ("PowerShell", rf"New-Item -ItemType File -Path '{OUT}'"),
     ("PowerShell", rf"Get-Date > {OUT}"),
     ("PowerShell", rf"Get-Date >> {OUT}"),
-    ("Bash", f"cp {SRC.replace(chr(92), '/')} {OUT_MSYS}"),
+    ("Bash", f"cp {SRC} {OUT_MSYS}"),
     ("Bash", f"mv x {OUT_MSYS}"),
     ("Bash", f"echo x > {OUT_MSYS}"),
     ("Bash", f"echo x >> {OUT_MSYS}"),
     ("Bash", f"echo x | tee {OUT_MSYS}"),
     ("Bash", f"touch {OUT_MSYS}"),
-    ("Bash", f"mkdir /c/Windows/Temp/probe_dir"),
+    ("Bash", f"mkdir {OUT_DIR}"),
 )
 
 # The same verbs with every operand in the tree, and outside operands with no write verb: both stay allowed.
 INSIDE_WRITES = (
-    ("PowerShell", rf"Copy-Item '{SRC}' 'C:\projects\sample\tsar\_scratch\engi2\dst.txt'"),
-    ("PowerShell", r"Set-Content -Path C:\projects\sample\tsar\_scratch\engi2\a.txt -Value x"),
-    ("PowerShell", r"Get-Date > C:\projects\sample\tsar\_scratch\engi2\a.txt"),
-    ("Bash", "cp /c/projects/sample/tsar/_scratch/engi2/a.txt /c/projects/sample/tsar/_scratch/engi2/b.txt"),
-    ("Bash", "echo x > /c/projects/sample/tsar/_scratch/engi2/a.txt"),
+    ("PowerShell", rf"Copy-Item '{SRC}' '{DST}'"),
+    ("PowerShell", rf"Set-Content -Path {A} -Value x"),
+    ("PowerShell", rf"Get-Date > {A}"),
+    ("Bash", f"cp {A} {B}"),
+    ("Bash", f"echo x > {A}"),
 )
 OUTSIDE_READS = (
-    ("PowerShell", r"Get-Content C:\Windows\win.ini"),
-    ("PowerShell", r"Get-ChildItem C:\Windows\Temp"),
-    ("Bash", "ls /c/Windows/Temp"),
-    ("Bash", "cat /c/Windows/win.ini"),
+    ("PowerShell", rf"Get-Content {WIN_DIR}/win.ini"),
+    ("PowerShell", rf"Get-ChildItem {WIN_DIR}"),
+    ("Bash", f"ls {WIN_DIR_MSYS}"),
+    ("Bash", f"cat {WIN_DIR_MSYS}/win.ini"),
 )
 
 
@@ -80,9 +90,9 @@ class ShellWriteFence(Frozen):
                 self.assertNotEqual(self.ev(tool, command)["class"], "shell write outside the tree", command)
 
     def test_secret_and_config_targets_keep_their_deny(self):
-        got = self.ev("PowerShell", r"Set-Content -Path C:\projects\sample\tsar-room\state\seats.json -Value x")
+        got = self.ev("PowerShell", rf"Set-Content -Path {SECRET} -Value x")
         self.assertEqual(got["disposition"], "deny", got)
-        got = self.ev("Bash", "echo x > /c/projects/sample/tsar-room/state/seats.json")
+        got = self.ev("Bash", f"echo x > {SECRET}")
         self.assertEqual(got["disposition"], "deny", got)
 
     def test_the_structured_write_rows_are_unchanged(self):
@@ -154,8 +164,8 @@ class ChairWorkDelivery(Frozen):
 
     def test_a_bash_desk_write_in_the_msys_spelling_is_not_asked(self):
         """/c/... is Git Bash's C:/... (resolve._judge): the same work tree, so the same answer (REV 898073)."""
-        win = self.p(self.work / "review")                      # C:/x/y -> /c/x/y
-        dest = "/" + win[0].lower() + win[2:]
+        win = self.p(self.work / "review")
+        dest = ("/" + win[0].lower() + win[2:]) if WINDOWS else win   # C:/x/y -> /c/x/y only in Git Bash
         for command in (f"mkdir -p {dest}/n", f"cp x {dest}/", f"echo x > {dest}/f.md"):
             with self.subTest(command=command):
                 self.assertEqual(self.ev(command), ("allow", "default"))

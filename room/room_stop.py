@@ -8,6 +8,7 @@ room's chairs folder covers a shim or stream chair that has not written a report
 """
 import ctypes
 import json
+import os
 import pathlib
 import time
 from ctypes import wintypes
@@ -47,6 +48,13 @@ def identity_state(pid, created):
     through one handle, the classification shim.end_by_identity uses, without PROCESS_TERMINATE."""
     if not _int(pid) or not _int(created) or pid <= 0 or created <= 0:
         return "unreadable"
+    if os.name != "nt":                       # POSIX has no process handle: the shim's pid-based reads
+        got = shim.created_at(pid)
+        if got is None:
+            return "gone" if not shim.alive(pid) else "unreadable"
+        if got != created:
+            return "reused"
+        return "live" if shim.alive(pid) else "gone"
     handle = shim.k32.OpenProcess(shim.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
         return "gone" if ctypes.get_last_error() == shim.ERROR_INVALID_PARAMETER else "unreadable"
@@ -70,6 +78,8 @@ def pid_state(pid):
     code, and a pid some other process now holds all read as not gone, so none of them can release a seat."""
     if not _int(pid) or pid <= 0:
         return "unreadable"
+    if os.name != "nt":                       # POSIX has no process handle: the shim's pid-based read
+        return "running" if shim.alive(pid) else "gone"
     handle = shim.k32.OpenProcess(shim.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
         return "gone" if ctypes.get_last_error() == shim.ERROR_INVALID_PARAMETER else "unreadable"

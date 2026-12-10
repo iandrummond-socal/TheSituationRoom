@@ -14,6 +14,7 @@ An item's identity is its key: the publisher's, else a minted one. A mark and a 
 never to a position. A republish carries them only for a key present in it; a key it drops loses both for good, so a key
 added back later starts open and uncommented.
 """
+import os
 import re
 import uuid
 from urllib.parse import unquote, urlsplit
@@ -65,7 +66,9 @@ def _link(value, name="link"):
     if parts.scheme == "file":
         if parts.netloc or parts.query or parts.fragment:
             raise ListError(f"{name}: a file: address names a local drive path (file:///C:/...), got {link[:60]!r}")
-        link = unquote(parts.path).lstrip("/")
+        link = unquote(parts.path)
+        if os.name == "nt":
+            link = link.lstrip("/")          # file:///C:/x -> C:/x; on POSIX the path stays absolute
     elif not files.DRIVE_PATH.match(link):
         raise ListError(f"{name} must be an http or https address or a local drive path (C:\\...), got {link[:60]!r}")
     try:

@@ -8,6 +8,7 @@ import pathlib
 import signal
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -160,6 +161,19 @@ class Services(Harness):
 
     def exits(self, pid):
         """Opens the process now; -> a check that it has ended."""
+        if os.name != "nt":
+            def ended():
+                deadline = time.monotonic() + 10              # like the Windows handle wait: reap can lag an exit
+                while time.monotonic() < deadline:
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        return True
+                    except PermissionError:
+                        return False
+                    time.sleep(0.01)
+                return False
+            return ended
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.OpenProcess.restype = ctypes.c_void_p
         kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
@@ -219,7 +233,7 @@ class Services(Harness):
         self.assertNotIn("PATH", said["env"])
         added = [key.upper() for key in languages.ENV_SET]
         self.assertLessEqual(set(added), set(said["env"]))
-        self.assertTrue(set(said["env"]) <= {*languages.ENV_ALLOW, *added, "LC_CTYPE"}, said["env"])
+        self.assertTrue(set(said["env"]) <= {*languages.ENV_ALLOW, *added, "LC_CTYPE", "__CF_USER_TEXT_ENCODING"}, said["env"])
 
     def test_retiring_ends_everything_the_server_started(self):
         self.put("main.py", "SPAWN\n")

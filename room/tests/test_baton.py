@@ -10,10 +10,11 @@ import types
 from unittest import mock
 
 from room.bridge import Waker
-from room import ledger, mcp
+from room import config, ledger, mcp
 from room.occupancy import HANDOFF_START_S, LEASE_IDLE_S, NOT_GOING_S, RECONCILE_MAX_S, Principal
 from room.tests import test_cutover
 from room.tests.test_cutover import ARC
+from room.tests.universal_fixture import set_up as setUpModule, tear_down as tearDownModule
 
 
 class Baton(test_cutover.Rig):
@@ -255,7 +256,8 @@ class Baton(test_cutover.Rig):
         for body in bodies:
             self.room.call(Principal("x1", 1, "prev"), "say", {"to": "x1", "body": body})
         self.room.call(Principal("x1", 2), "say", {"to": "room", "body": valid})
-        self.room.call(Principal("x1", 1, "prev"), "say", {"to": "@OC", "body": valid})
+        with mock.patch.object(config, "BRIDGE_ENABLED", True):     # @OC also names o2, who is not seated in this rig
+            self.room.call(Principal("x1", 1, "prev"), "say", {"to": "@OC", "body": valid})
         self.assertEqual(self.reqs.exchange_result_meta(Principal("x1", 9, "prev"), ["x1"], valid), {})
         self.reqs.pass_()
         self.room.call(Principal("x1", 2), "inbox", {})

@@ -2,14 +2,19 @@
 Get-Process read is allowed by default for every chair. A Stop-Process riding in the same command still asks.
 """
 
+import os
 from unittest import mock
 
 from room import config, resolve, rules
 from room.tests.test_roles import Frozen
 
-WS = r"C:\projects\sample\tsar\_scratch\wt\ws"      # a chair's own tree; the repo root holds another room's state
+# A drive path is not absolute on POSIX: the same tree, spelled per platform.
+REPO = r"C:\projects\sample\tsar" if os.name == "nt" else os.path.realpath("/tmp/projects/sample/tsar")
+HOME = r"C:\Users\someone" if os.name == "nt" else os.path.realpath("/tmp/users/someone")
+WS = os.path.join(REPO, "_scratch", "wt", "ws")      # a chair's own tree; the repo root holds another room's state
 # ...which the registry says only while a nested room is registered, so the tests that need it register one themselves.
-NESTED = [("c:/projects/sample/tsar/_scratch/probe-room/state", "c:/projects/sample/tsar/_scratch/probe-room/chairs")]   # as resolve.real spells them
+_nested = (os.path.join(REPO, "_scratch", "probe-room", "state"), os.path.join(REPO, "_scratch", "probe-room", "chairs"))
+NESTED = [tuple(p.lower() for p in _nested) if os.name == "nt" else _nested]   # as resolve.real spells them
 READS = [
     "Get-CimInstance Win32_OperatingSystem",
     "Get-CimInstance -ClassName Win32_OperatingSystem -Property FreePhysicalMemory,TotalVisibleMemorySize",
@@ -45,26 +50,27 @@ class CimReads(Frozen):
     def test_the_scriptblock_of_a_where_object_read_is_not_a_path(self):
         cim = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
                "Where-Object { $_.CommandLine -like '*p14msg*' } | Measure-Object")
-        for cwd in (WS, r"C:\projects\sample\tsar\_scratch\wt\ws\sub", r"C:\projects\sample\tsar"):
+        for cwd in (WS, os.path.join(WS, "sub"), REPO):
             with self.subTest(cwd=cwd):
                 v = self.rule.evaluate("PowerShell", {"command": cim}, cwd, WS, chair="cc2")
                 self.assertEqual((v["disposition"], v["class"]), ("allow", "default"), v)
 
     @mock.patch.object(resolve, "_homes", lambda: NESTED)
     def test_a_stray_brace_and_a_glob_content_read_stay_hidden(self):
-        home = r"C:\Users\someone"
+        home, repo, ws = HOME, REPO.replace("\\", "/"), WS.replace("\\", "/")
         for command, cwd in (("Get-Content {a,b}", home),
-                             ("Get-Content C:/Users/someone/*.txt", WS),
-                             ("Get-Content C:/projects/sample/tsar/*.md", WS),
-                             ("Select-String -Path C:/projects/sample/tsar/* x", WS)):
+                             (f"Get-Content {home}/*.txt", WS),
+                             (f"Get-Content {repo}/*.md", WS),
+                             (f"Select-String -Path {repo}/* x", WS)):
             with self.subTest(command=command):
                 v = self.rule.evaluate("PowerShell", {"command": command}, cwd, WS, chair="cc2")
                 self.assertNotEqual(v["disposition"], "allow", v)
 
     @mock.patch.object(resolve, "_homes", lambda: NESTED)
     def test_recursive_grep_stays_denied_and_a_names_only_listing_is_allowed(self):
-        for command in ("Select-String -Path C:/projects/sample/tsar -Recurse x",
-                        "grep -r x C:/projects/sample/tsar", "grep -rn x C:/projects/sample/tsar", "grep -r x C:/Users/someone/.claude/projects"):
+        repo, home = REPO.replace("\\", "/"), HOME.replace("\\", "/")
+        for command in (f"Select-String -Path {repo} -Recurse x",
+                        f"grep -r x {repo}", f"grep -rn x {repo}", f"grep -r x {home}/.claude/projects"):
             with self.subTest(command=command):
                 v = self.rule.evaluate("Bash", {"command": command}, WS, WS, chair="cc2")
                 self.assertNotEqual(v["disposition"], "allow", v)

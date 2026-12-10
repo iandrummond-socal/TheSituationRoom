@@ -32,7 +32,7 @@ class Tree(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self._tmp.cleanup)
-        root = pathlib.Path(self._tmp.name)
+        root = pathlib.Path(os.path.realpath(self._tmp.name))       # /var is a link on macOS
         self.uni, self.fnd, self.out = root / "universal", root / "foundation", root / "manifests"
         self.uni.mkdir()
         self.fnd.mkdir()
@@ -805,7 +805,7 @@ class LeanEngBoot(SubjectManifest):
         m = canon.manifest("proj", "c1", 3, sources=self.sources, folder=self.out, roles=["ENG"])
         self.assertEqual({e["role"] for e in m["entries"]} & {"RULES"}, set(), "another project's label gets no snapshot")
         self.assertFalse(any(e["role"] == "INDEX" and e["path"] == self.index_path() for e in m["entries"]))
-        root = pathlib.Path(self._tmp.name) / "o"
+        root = pathlib.Path(os.path.realpath(self._tmp.name)) / "o"
         other = root / "foundation"
         shutil.copytree(self.fnd, other)
         (root / "project").mkdir()

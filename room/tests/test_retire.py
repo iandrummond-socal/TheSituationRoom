@@ -123,7 +123,7 @@ class Fixture(unittest.TestCase):
         confirms), so the sweep's own liveness check runs for real; the fake pane's stop kills nothing."""
         d = self.dir / "chairs" / chair / f"g{g}"
         d.mkdir(parents=True, exist_ok=True)
-        me = os.getpid(), shim.created_at(shim.k32.GetCurrentProcess())
+        me = os.getpid(), shim.created_at(shim.current_process())
         r = {"shim_pid": me[0], "shim_created": me[1] if alive else 1, "child_pid": 5, "child_created": 6,
              "started_at": self.now - age, "exit_code": 0 if exited else None, **({"pipe": pipe} if pipe else {})}
         (d / "shim.json").write_text(json.dumps(r), encoding="utf-8")

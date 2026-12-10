@@ -264,7 +264,7 @@ class Delivery(unittest.TestCase):
             with mock.patch.dict("os.environ", {"SWITCHBOARD_LETTERS": flag}):
                 flags = flag_file.load(pathlib.Path("no-such-flags.json"), flag_file.SWITCHBOARD_KEYS)      # the env override alone
             fake = types.SimpleNamespace(serve_forever=lambda: None, server_close=lambda: None, flags=flags, credentials=None,
-                                         fleet_rows=lambda: [])
+                                         fleet_rows=lambda: [], push_client=None)
             with mock.patch.object(switchboard, "Switchboard", lambda: fake), mock.patch.object(switchboard, "issue_credentials"), \
                     mock.patch.object(delivery, "start") as start:
                 switchboard.main()

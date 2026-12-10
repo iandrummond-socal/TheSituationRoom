@@ -43,6 +43,7 @@ def build(directory):
     return exe
 
 
+@unittest.skipUnless(os.name == "nt", "the launcher is a Windows exe, built with the in-box C# compiler")
 class Launcher(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -203,6 +204,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.lines(), [])
 
 
+@unittest.skipUnless(os.name == "nt", "the launcher is a Windows exe, built with the in-box C# compiler")
 class RunningExeSwap(unittest.TestCase):
     """The reason publish renames aside: every live task holds a running tsar_launch.exe, which Windows lets you rename but not overwrite."""
 

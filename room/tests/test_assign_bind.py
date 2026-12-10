@@ -8,6 +8,8 @@ from unittest import mock
 
 from room import config, resolve, rules
 
+OUTSIDE = "C:/Windows" if os.name == "nt" else "/etc"   # a path none of the roots below contains
+
 
 class AssignBind(unittest.TestCase):
     def setUp(self):
@@ -47,19 +49,19 @@ class AssignBind(unittest.TestCase):
     def test_secret_and_outside_values_are_still_fenced(self):
         for path, tail, expected in ((f"{self.base}/state", "room.token", "secret"),
                                      (f"{self.base}/state", "x", "secret"),
-                                     ("C:/Windows", "win.ini", "outside"),
-                                     ("C:/Windows/System32", "drivers", "outside")):
+                                     (OUTSIDE, "win.ini", "outside"),
+                                     (OUTSIDE + "/System32", "drivers", "outside")):
             with self.subTest(path=path):
                 self.assertEqual(self.same_as_written(path, tail), expected)
 
     def test_value_is_judged_even_when_never_used(self):
         self.assertEqual(self.verdict(f"W={self.base}/state; echo hi"), "secret")
-        self.assertEqual(self.verdict("W=C:/Windows; echo hi"), "outside")
+        self.assertEqual(self.verdict(f"W={OUTSIDE}; echo hi"), "outside")
 
     def test_junction_out_of_the_tree_is_judged_by_its_target(self):
         link = self.cwd / "work" / "link"
         try:
-            os.symlink("C:/Windows", link, target_is_directory=True)
+            os.symlink(OUTSIDE, link, target_is_directory=True)
         except (OSError, NotImplementedError):
             self.skipTest("no privilege to make a symlink")
         self.assertEqual(self.same_as_written(f"{self.base}/work/link", "win.ini"), "outside")
@@ -74,7 +76,7 @@ class AssignBind(unittest.TestCase):
                         'W=C:/a; export W; ls $W', 'export W=C:/a; ls $W', 'W=C:/a; ls ${W:-/}',
                         'W=C:/a; ls \\$W', 'W=C:/a; eval ls $W',
                         'W=C:/a; read W; ls $W', 'W=C:/a;', 'ls $W; W=C:/a', 'W=C:/a ls $W',
-                        'W=C:/a; ls `echo $W`', 'W=C:/a; cat <<EOF\n$W\nEOF', 'W=/etc; ls $W', 'W=C:a; ls $W'):
+                        'W=C:/a; ls `echo $W`', 'W=C:/a; cat <<EOF\n$W\nEOF', 'W=/etc; ls $W' if os.name == 'nt' else 'W=relative/x; ls $W', 'W=C:a; ls $W'):
             with self.subTest(command=command):
                 self.assertIsNone(resolve._assign_pieces(command, True))
 
@@ -110,7 +112,7 @@ class AssignBind(unittest.TestCase):
         written = f"git -C {wt} rev-parse HEAD; sha256sum {wt}/a.py; sha256sum {wt}/b.py"
         self.assertEqual(self.verdict(bound), "in_tree")
         self.assertEqual(self.verdict(bound), self.verdict(written))
-        for path, tail, expected in ((f"{self.base}/state", "room.token", "secret"), ("C:/Windows", "win.ini", "outside")):
+        for path, tail, expected in ((f"{self.base}/state", "room.token", "secret"), (OUTSIDE, "win.ini", "outside")):
             with self.subTest(path=path):
                 self.assertEqual(self.verdict(f"W={path}; for f in {tail}; do sha256sum $W/$f; done"), expected)
 
@@ -172,7 +174,7 @@ class AssignBind(unittest.TestCase):
         wt, state = f"{self.base}/work/sub", f"{self.base}/state"
         cases = ((wt, "a.py b.py", "git -C {p} rev-parse HEAD; sha256sum {p}/{f}"),
                  (wt, "a.py b.py", "sha256sum {p}/{f}; git -C {p} status --short"),
-                 (state, "room.token", "sha256sum {p}/{f}"), ("C:/Windows", "win.ini", "sha256sum {p}/{f}"),
+                 (state, "room.token", "sha256sum {p}/{f}"), (OUTSIDE, "win.ini", "sha256sum {p}/{f}"),
                  (wt, "a.py b.py", "rm {p}/{f}"), (wt, "a.py b.py", "cp {p}/{f} {p}/{f}.bak"), (wt, "a.py b.py", "echo x > {p}/{f}"))
         with mock.patch.object(resolve, "Roots", return_value=self.roots):
             for chair in ("vali", "desk"):
@@ -189,7 +191,7 @@ class AssignBind(unittest.TestCase):
 
     def test_the_decision_layer_gets_the_written_out_verdict(self):
         policy = rules.Rules(config.RULES, roles_of=lambda chair: ("VAL",), permissions_of=lambda chair: ())
-        cases = ((f"{self.base}/work/sub", "x.py"), (f"{self.base}/state", "room.token"), ("C:/Windows", "win.ini"))
+        cases = ((f"{self.base}/work/sub", "x.py"), (f"{self.base}/state", "room.token"), (OUTSIDE, "win.ini"))
         with mock.patch.object(resolve, "Roots", return_value=self.roots):
             for path, tail in cases:
                 written = policy.evaluate("Bash", {"command": f"sha256sum {path}/{tail}; git -C {path} rev-parse --short HEAD"},

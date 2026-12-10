@@ -1,4 +1,5 @@
 import hashlib
+import os
 import pathlib
 import tempfile
 import threading
@@ -17,7 +18,7 @@ class AnchorTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        root = pathlib.Path(self.tmp.name)
+        root = pathlib.Path(os.path.realpath(self.tmp.name))       # /var is a link on macOS
         self.uni, self.fnd, self.manifests = root / "universal", root / "foundation", root / "manifests"
         for folder in (self.uni, self.fnd, self.manifests):
             folder.mkdir()

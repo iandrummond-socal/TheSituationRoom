@@ -24,7 +24,10 @@ def fwd(path):
 
 
 def junction(link, target):
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        pathlib.Path(link).symlink_to(target, target_is_directory=True)   # the POSIX form of a directory junction
 
 
 class KeyRoot(Frozen):
@@ -182,6 +185,7 @@ class KeyRoot(Frozen):
                 self.denied(chair, "Bash", command=f"python - <<'EOF'\n{word}\nopen('{keys}/{{a,b}}')\nEOF")   # a brace list over the store
                 self.denied(chair, "Bash", command=f"rg foo {keys}/*")                                          # a direct argument
 
+    @unittest.skipUnless(os.name == "nt", "C:\\ and C:/ are Windows drive roots")
     def test_the_same_separator_is_still_judged_wherever_the_shell_runs_it(self):
         body = 'sep = "/"  # rg'
         for chair in ("eng", "oc", "desk"):
@@ -214,6 +218,7 @@ class KeyRoot(Frozen):
                     self.denied(chair, "PowerShell", command=guarded_replacement(body, target))
                     self.denied(chair, "PowerShell", command=guarded_replacement("{...requests[0]},", path))
 
+    @unittest.skipUnless(os.name == "nt", "asserts the C:/ drive root in the resolver's judged paths")
     def test_guarded_replacement_keeps_hidden_body_paths_denied(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -256,6 +261,7 @@ class KeyRoot(Frozen):
             self.assertEqual(verdict, policy_before)
             self.assertNotEqual(verdict["disposition"], "allow", verdict)
 
+    @unittest.skipUnless(os.name == "nt", "%LOCALAPPDATA% is a Windows profile variable")
     def test_the_store_is_found_from_the_profile_even_when_localappdata_points_elsewhere(self):
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.home / "elsewhere")}):
             self.denied("eng", "Read", file_path=str(self.keys / "owner__repo" / "key"))
@@ -303,6 +309,7 @@ class KeyRoot(Frozen):
             self.not_key_denied(chair, "Bash", command="git -C C:/projects/sample/tsar push origin HEAD:refs/heads/main")
             self.not_key_denied(chair, "Bash", command="git -C C:/projects/sample/tsar status --short")
 
+    @unittest.skipUnless(os.name == "nt", "Windows backslash and drive spellings of the localized secret folders")
     def test_the_telegram_pairing_dir_is_refused_like_the_store_and_is_not_a_deploy_key_root(self):
         """oc#289 12a-0: %LOCALAPPDATA%\\TSaR\\telegram_secret holds the machine's bot token, beside the deploy keys. Every role
         is denied every form that reaches it. key_roots (what the key store reads) stays deploy keys only; secret_roots adds
@@ -340,6 +347,7 @@ class KeyRoot(Frozen):
             files.check_path(str(pairing / "pairing.json"))
         self.assertEqual(cm.exception.status, 403)
 
+    @unittest.skipUnless(os.name == "nt", "Windows backslash and drive spellings of the localized secret folders")
     def test_the_switchboard_credential_dir_is_refused_to_every_role_like_the_pairing_dir(self):
         """P21-1 contract §4: %LOCALAPPDATA%\\TSaR\\switchboard_secret holds the machine-admin and room tokens. Every role is
         denied every form that reaches it, and a sibling whose name only starts with it is not swept in."""
@@ -388,6 +396,7 @@ class KeyRoot(Frozen):
                 self.denied(chair, "PowerShell", command=f"Get-Content '{folder}\\hosts.yml'")
                 self.not_key_denied(chair, "Read", file_path=str(sibling))
 
+    @unittest.skipUnless(os.name == "nt", "%LOCALAPPDATA% is a Windows profile variable")
     def test_the_pairing_dir_is_found_from_the_profile_even_when_localappdata_points_elsewhere(self):
         pairing = self.local / "TSaR" / "telegram_secret"
         pairing.mkdir(parents=True)

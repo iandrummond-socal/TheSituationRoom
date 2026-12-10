@@ -82,7 +82,8 @@ class BareProfileDefaults(unittest.TestCase):
     def test_a_workspace_in_the_toml_is_what_the_check_above_catches(self):
         """Red control for the test above: the same load of a toml that names one reports it."""
         toml = self.base / "room.toml"
-        toml.write_text('[chairs.orch]\nvendor = "claude"\nworkspace = "C:\\\\elsewhere\\\\tree"\nroles = ["OC"]\n', encoding="utf-8")
+        ws = "C:\\elsewhere\\tree" if os.name == "nt" else os.path.realpath("/tmp/elsewhere/tree")   # absolute on this platform
+        toml.write_text(f'[chairs.orch]\nvendor = "claude"\nworkspace = {json.dumps(ws)}\nroles = ["OC"]\n', encoding="utf-8")
         cfg = roomconfig.load(toml)
         self.assertEqual([c for c, v in cfg.chairs.items() if v.workspace], ["orch"])
 

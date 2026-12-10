@@ -541,7 +541,7 @@ class HomeClear(Fix):
     def unlinks(self):
         """Patch os.unlink to record the name of each file removed from the room home (pathlib's unlink is os.unlink too) and still delete."""
         seen, real = [], os.unlink
-        patcher = mock.patch.object(os, "unlink", side_effect=lambda path: (seen.append(pathlib.Path(path).name) if pathlib.Path(path).parent == self.home else None, real(path))[1])
+        patcher = mock.patch.object(os, "unlink", side_effect=lambda path, **kw: (seen.append(pathlib.Path(path).name) if pathlib.Path(path).parent == self.home else None, real(path, **kw))[1])
         patcher.start()
         self.addCleanup(patcher.stop)
         return seen

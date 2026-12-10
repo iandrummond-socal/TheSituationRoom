@@ -40,8 +40,8 @@ class TheLink(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = foundation(pathlib.Path(tmp) / "real")
             victim = root / canon.PROJECT_CORE[0]
-            os.symlink(victim, root / "Linked.md")
-            (root / canon.PROJECT_INDEX).unlink()          # the index is read separately; the core walk sees the link
+            victim.unlink()                               # the core walk reaches this name as a link
+            os.symlink(root / canon.PROJECT_CORE[1], victim)
             with self.assertRaisesRegex(canon.CanonError, "link or reparse point"):
                 canon.project_docs(str(root))
 

@@ -5,6 +5,7 @@ wildcards and `..`, and the QC rows' option set. A refusal that builtin() makes 
 
     python -m unittest room.tests.test_approval_allows
 """
+import os
 import unittest
 from unittest import mock
 
@@ -13,6 +14,9 @@ from room.tests import rootfix
 
 REPO = str(config.REPO)
 WT = "C:/projects/sample/tsar/_scratch/wt/cc3-dbfix"
+# A path outside the pinned tree, in this platform's spelling: `C:/x` is absolute on Windows but a relative
+# in-tree name on POSIX, where the fixture would stop meaning "outside".
+OUT = "C:/x" if os.name == "nt" else "/tmp/x"
 
 
 def setUpModule():
@@ -93,7 +97,7 @@ ASK = [     # neither allowed nor routed to VAL
     ("ENG", "PowerShell", f"python -m compileall {WT}/room"),
     ("ENG", "Bash", 'python -c "import os;print(os.getcwd())"'),
     ("ENG", "Bash", 'python -c "import secrets;print(secrets.token_hex(16));import os"'),
-    ("ENG", "Bash", 'python -c "import secrets;print(secrets.token_hex(16))" > C:/x'),
+    ("ENG", "Bash", f'python -c "import secrets;print(secrets.token_hex(16))" > {OUT}'),
     ("VAL", "PowerShell", f"Get-FileHash {WT}/room/db.py | Format-Table -AutoSize -Property Hash, @{{n='File';e={{calc}}}}"),
     ("VAL", "PowerShell", f"Get-FileHash {WT}/room/db.py | {FMT}; calc"),
     ("VAL", "PowerShell", f"Get-FileHash {WT}/../x.py"),
@@ -122,7 +126,7 @@ READOUT_ASK = [
     ("DESK", "PowerShell", f"$s = {READ}; $s.errors | ConvertTo-Json -Compress"),
     ("DESK", "PowerShell", f"{READ}.roster | ConvertTo-Json -Compress"),
     ("DESK", "PowerShell", f"{READ}['errors'] | ConvertTo-Json -Compress"),
-    ("DESK", "PowerShell", f"{READ}.errors | ConvertTo-Json -Compress | Out-File C:/x"),
+    ("DESK", "PowerShell", f"{READ}.errors | ConvertTo-Json -Compress | Out-File {OUT}"),
     ("DESK", "Bash", f"{READ}.errors | ConvertTo-Json -Compress"),
     ("ENG", "PowerShell", f"{READ}.errors | ConvertTo-Json -Compress"),
     ("VAL", "PowerShell", f"{READ}.errors | ConvertTo-Json -Compress"),
@@ -142,7 +146,7 @@ RAW_ASK = [("DESK", "PowerShell", c) for c in (
     f"{RAW} -UseBasicParsing -TimeoutSec 60", f"{RAW}; calc", f"{RAW} | ConvertFrom-Json", f"{RAW}\ncalc",
     f"$j = ({RAW} -TimeoutSec 60 -UseBasicParsing).Content | ConvertFrom-Json",
     f'$j = ({RAW} -TimeoutSec 60 -UseBasicParsing).Content | ConvertFrom-Json; "room_id=$($j.room_id) boot_id=$($j.boot_id)"',
-    f"({RAW}).Content", f"{RAW} > C:/x", f"iwr {IDENTITY}")] + [
+    f"({RAW}).Content", f"{RAW} > {OUT}", f"iwr {IDENTITY}")] + [
     (role, "PowerShell", RAW) for role in ("ENG", "VAL", "QCA", "REV", "OC")] + [("DESK", "Bash", RAW)]
 ASK += RAW_ASK
 ALLOW += RAW_ALLOW
@@ -151,9 +155,9 @@ ALLOW += RAW_ALLOW
 # `$s`, `$j` or the `$_` in the Format-Table tail, is `unjudged` and asks (P37-18 r2, ea0bd0d3).
 OUTSIDE_WRITE, UNJUDGED = "shell write outside the tree", "unjudged"
 NOW_ASKS = {
-    ("ENG", "Bash", 'python -c "import secrets;print(secrets.token_hex(16))" > C:/x'): OUTSIDE_WRITE,
-    ("DESK", "PowerShell", f"{READ}.errors | ConvertTo-Json -Compress | Out-File C:/x"): OUTSIDE_WRITE,
-    ("DESK", "PowerShell", f"{RAW} > C:/x"): OUTSIDE_WRITE,
+    ("ENG", "Bash", f'python -c "import secrets;print(secrets.token_hex(16))" > {OUT}'): OUTSIDE_WRITE,
+    ("DESK", "PowerShell", f"{READ}.errors | ConvertTo-Json -Compress | Out-File {OUT}"): OUTSIDE_WRITE,
+    ("DESK", "PowerShell", f"{RAW} > {OUT}"): OUTSIDE_WRITE,
     ("DESK", "PowerShell", f"$s = {READ}; $s.errors | ConvertTo-Json -Compress"): UNJUDGED,
     ("DESK", "PowerShell",
      f'$j = ({RAW} -TimeoutSec 60 -UseBasicParsing).Content | ConvertFrom-Json; "room_id=$($j.room_id) boot_id=$($j.boot_id)"'): UNJUDGED,

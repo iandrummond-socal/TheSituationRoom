@@ -21,7 +21,10 @@ ROLES = {"eng": ("ENG",), "eng2": ("ENG",), "free": ("ENG",), "dsk": ("ENG", "DE
 
 
 def junction(link, target):
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        pathlib.Path(link).symlink_to(target, target_is_directory=True)   # the POSIX form of a directory junction
 
 
 class Bound(Frozen):

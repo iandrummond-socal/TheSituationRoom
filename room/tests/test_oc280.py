@@ -434,7 +434,8 @@ class SearchPipelines(unittest.TestCase):
         for tool in ("Bash", "PowerShell"):
             for file in ("state/x", str(config.STATE / "x").replace("\\", "/"),
                          str(pathlib.Path(resolve.key_roots()[0]) / "x").replace("\\", "/")):
-                for operand in (file, "-f'" + file + "' safe.txt"):
+                spell = f"'{file}'" if " " in file else file      # a path with a space is one token only when quoted
+                for operand in (spell, "-f" + spell + " safe.txt"):
                     command = r"rg -e 'state\(' " + operand + " | head -2"
                     with self.subTest(command=command, tool=tool):
                         self.assertIn(file, resolve.shell_tokens(command, tool == "Bash"))

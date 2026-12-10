@@ -138,6 +138,10 @@ class RulesError(ValueError):
 
 
 def _hits(path, globs):
+    # The globs are lower case and Windows' normcase lower cases every path, so the match is case-insensitive
+    # by construction there. On a case-sensitive POSIX disk it was not, and `CLAUDE.md` slipped past the config
+    # surface that `claude.md` hits. Same intent as PROTECTED_NAME's re.I: the name is the name in any case.
+    path = str(path).lower()
     return any(fnmatch.fnmatchcase(path, g) for g in globs)
 
 
@@ -805,7 +809,9 @@ GREP_PATTERN = re.compile(r"""\s*git(?:\.exe)?(?:\s+--no-pager)?(?:\s+-C\s+\S+)?
                           r"""(?=\s+(?:""" + GREP_REV.pattern + r"""\s+)?--(?:\s|$))""")
 # oc#340: the stages of a read-only pipeline (_read_pipeline_operands). Each is an exact signature; the optional FILE is one absolute
 # plain path and is only ever read from a pipeline's first stage. The pattern is D13's quoted literal, `$` allowed last only.
-_READ_FILE = r"(?: (?P<file>[A-Za-z]:/[A-Za-z0-9_./-]+))?"
+# A plain absolute file operand in this platform's spelling: a drive path on Windows, a leading slash elsewhere.
+_READ_ABS = r"[A-Za-z]:/[A-Za-z0-9_./-]+" if os.name == "nt" else r"/[A-Za-z0-9_./-]+"
+_READ_FILE = r"(?: (?P<file>" + _READ_ABS + r"))?"
 _READ_PATTERN = r"""(?P<pat>"(?!-)[A-Za-z0-9_ ./\\^|-]+\$?"|'(?!-)[A-Za-z0-9_ ./\\^|-]+\$?')"""
 READ_STAGES = (
     re.compile(r"git(?:\.exe)?(?: --no-pager)? -C (?P<dir>\S+) show HEAD:(?P<blob>[A-Za-z0-9_][A-Za-z0-9_./-]*)"),
@@ -815,7 +821,7 @@ READ_STAGES = (
     re.compile(r"sed -n '[0-9]{1,5}(?:,[0-9]{1,5})?p'" + _READ_FILE),
     re.compile(r"head (?:-[0-9]{1,3}|-n [0-9]{1,3})"),
     # orch#43: cat is a source (one absolute file, first stage only); tr and cut read stdin only; sha256sum is a source too (P37-10).
-    re.compile(r"cat (?P<file>[A-Za-z]:/[A-Za-z0-9_./-]+)"),
+    re.compile(r"cat (?P<file>" + _READ_ABS + r")"),
     re.compile(r"tr -d '\\r'"),
     re.compile(r"sha256sum" + _READ_FILE),
     re.compile(r"cut -c1-[0-9]{1,3}"),
@@ -1853,7 +1859,7 @@ def _desk_worktree_operands(sub, rest, wt_root, target):
     if not want[0] <= len(pos) <= want[1]:
         return False
     for path in pos[:{"add": 1, "remove": 1, "move": 2}.get(sub, 0)]:
-        if path[:1] == "/":         # Git Bash roots a /-led word at its own install, not the drive os.path.join would keep
+        if os.name == "nt" and path[:1] == "/":   # Git Bash roots a /-led word at its own install, not the drive os.path.join would keep
             return False
         forms = resolve.same_forms(path if os.path.isabs(path) else os.path.join(str(target), path))
         if not forms or forms[0] != forms[1] or forms[1].rpartition("/")[0] != wt_root:
@@ -1934,8 +1940,8 @@ SCRATCH_BASE = None          # the Claude scratchpad root's base; None is this p
 def _plain_path(word, cwd):
     """(written, resolved) canonical forms of a plain path word, or None: equal forms only (no link, no junction). A
     shell word must be plain (oc#37: no backslash, quote, comma or expansion) and not drive-relative or rooted-on-drive
-    (`C:x`, `/x`), so a Windows path here is written with forward slashes."""
-    if not resolve.plain_word(word) or resolve.DRIVE_RELATIVE.match(word) or word[:1] == "/":
+    (`C:x`, and `/x` on Windows), so a Windows path here is written with forward slashes."""
+    if not resolve.plain_word(word) or resolve.DRIVE_RELATIVE.match(word) or resolve.rooted_without_drive(word):
         return None
     return resolve.same_forms(os.path.join(str(cwd), word))
 
@@ -2065,7 +2071,8 @@ def _screen_capture(tool, command, workspace, context, held):
 # link, an existing file.
 _PARSE_HEAD = "$e = $null; $t = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('"
 _PARSE_TAIL = "', [ref]$t, [ref]$e); \"parse errors: $($e.Count)\""
-_PARSE_PATH = re.compile(r"[A-Za-z]:[\\/][A-Za-z0-9_./\\-]*\.ps1")
+_PARSE_PATH = re.compile((r"[A-Za-z]:[\\/][A-Za-z0-9_./\\-]*\.ps1" if os.name == "nt"
+                          else r"/[A-Za-z0-9_./\\-]*\.ps1"))
 
 
 def _parse_only(tool, command, workspace):
@@ -2089,7 +2096,7 @@ def _parse_only(tool, command, workspace):
 # files in the CALLER'S bound worktree. The process read prints four named columns, and its filter is an allow-list of tokens:
 # never CommandLine, since a LIKE on it reads another process's arguments one character at a time (lead2 1337886, orch 1337908).
 # A literal holds no quote and only doubled backslashes, so WQL ends each literal where this does.
-_HASH_FILE = r"[A-Za-z]:[\\/][A-Za-z0-9_./\\-]*"
+_HASH_FILE = r"[A-Za-z]:[\\/][A-Za-z0-9_./\\-]*" if os.name == "nt" else r"/[A-Za-z0-9_./\\-]*"
 HASH_READ = re.compile(r"Get-FileHash(?: -Algorithm SHA256)? -LiteralPath (?P<files>" + _HASH_FILE + r"(?:, ?" + _HASH_FILE + r")*)"
                        r' \| ForEach-Object \{ \$_\.Hash\.ToLower\(\) \+ " " \+ \$_\.Path\.Replace\("[A-Za-z0-9_.:\\/-]*", ""\) \}',
                        re.I | re.A)

@@ -20,6 +20,7 @@ that the vendor cannot.
 import hashlib
 import http.client
 import json
+import ntpath
 import os
 import pathlib
 import re
@@ -232,7 +233,7 @@ def _signature(path):
     PowerShell said, so the caller can name that."""
     script = (f"$s = Get-AuthenticodeSignature -LiteralPath $env:{SIGNED_PATH_VAR}; $s.Status.ToString(); "
               "if ($s.SignerCertificate) { $s.SignerCertificate.Subject }")
-    modules = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "WindowsPowerShell", "v1.0", "Modules")
+    modules = ntpath.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "WindowsPowerShell", "v1.0", "Modules")
     env = {**os.environ, SIGNED_PATH_VAR: str(path), "PSMODULEPATH": modules}       # os.environ's keys are upper-cased on Windows
     code, text = run_command(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], timeout=RUN_TIMEOUT_S, env=env)
     lines = text.splitlines()

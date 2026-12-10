@@ -30,6 +30,7 @@ def csc(out, *sources, target="exe", references=()):
         raise RuntimeError(done.stdout + done.stderr)
 
 
+@unittest.skipUnless(os.name == "nt", "the launcher is a Windows exe, built with the in-box C# compiler")
 class AppLauncher(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

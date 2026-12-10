@@ -1,4 +1,5 @@
 """Command text regressions: fixtures are judged, never executed."""
+import os
 import pathlib
 import tempfile
 import unittest
@@ -431,7 +432,8 @@ class LiteralLoops(unittest.TestCase):
     def test_a_secret_literal_anywhere_denies_the_whole_call(self):
         for tool, command in (("Bash", "for f in notes.md ../state/key; do cat $f; done"),
                               ("Bash", "for p in 1 2; do echo $p; cat ../state/key; done"),
-                              ("PowerShell", "foreach ($f in 'x.md','..\\state\\key') { Get-Content $f }")):
+                              ("PowerShell", "foreach ($f in 'x.md','..\\state\\key') { Get-Content $f }" if os.name == "nt"
+                               else "foreach ($f in 'x.md','../state/key') { Get-Content $f }")):
             with self.subTest(command=command):
                 self.assertEqual(self.resolved(command, tool), "secret")
                 self.assertEqual(self.evaluate(command, tool)["disposition"], "deny")

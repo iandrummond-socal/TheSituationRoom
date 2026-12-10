@@ -31,7 +31,7 @@ class Root(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = pathlib.Path(tmp.name)
+        self.root = pathlib.Path(os.path.realpath(tmp.name))       # /var is a link on macOS
         env = mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "local")})
         env.start()
         self.addCleanup(env.stop)

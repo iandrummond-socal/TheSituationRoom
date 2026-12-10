@@ -19,9 +19,16 @@ TOML = pathlib.Path(roomconfig.__file__).parent / "room.toml"
 
 COMPLETE = {"complete": True, "marker": False, "git": True, "stamp": None, "group_ok": True, "foundation": True, "missing": [], "ignore_missing": []}
 
+# A drive path is not absolute on POSIX, so the fixture project dirs are spelled per platform. The POSIX ones are
+# realpath'd: the registry demands a canonical absolute path, and /tmp is a link on macOS.
+PROJECT = "C:/p/beta" if os.name == "nt" else os.path.realpath("/tmp/p/beta")
+PROJECT_B = "C:/p/b" if os.name == "nt" else os.path.realpath("/tmp/p/b")
+PROJECT_CODE = "C:/p/code" if os.name == "nt" else os.path.realpath("/tmp/p/code")
+SIBLING = PROJECT + "-wt"
+
 
 def entry(root, room_id="beta"):
-    return {"id": room_id, "display_name": "Beta", "project_dir": "C:/p/beta", "arc": room_id, "port": 8792,
+    return {"id": room_id, "display_name": "Beta", "project_dir": PROJECT, "arc": room_id, "port": 8792,
             "room_home": str(root / "homes" / room_id), "canon_foundation": None, "hidden": False}
 
 
@@ -57,7 +64,7 @@ class Base(unittest.TestCase):
     def flow(self, form=None, names=("check", "scaffold", "registry", "task", "verify")):
         """The default form says scaffold false: the omitted key now builds an absent folder (orch 1005377), and these tests mean "no scaffold"
         on a path that does not exist. A form that names scaffold keeps its own value."""
-        return self.bare({"scaffold": False, **(form or {"display_name": "Beta", "project_dir": "C:/p/beta"})}, names)
+        return self.bare({"scaffold": False, **(form or {"display_name": "Beta", "project_dir": PROJECT})}, names)
 
     def bare(self, form, names=("check", "scaffold", "registry", "task", "verify")):
         """A flow over exactly `form`, scaffold key and all (or none)."""
@@ -82,7 +89,7 @@ class RegistryStep(Base):
         """The registry step died after its intent was persisted: running, an intent, no applied."""
         record = flow.record()
         step = next(s for s in record["steps"] if s["step"] == "registry")
-        step.update(state="running", attempt=1, intent={"kwargs": {"display_name": "Beta", "project_dir": "C:/p/beta"}})
+        step.update(state="running", attempt=1, intent={"kwargs": {"display_name": "Beta", "project_dir": PROJECT}})
         for before in record["steps"][:record["steps"].index(step)]:
             before["state"] = "skipped" if before["step"] == "scaffold" else "done"
         self.store.save(record)
@@ -92,13 +99,13 @@ class RegistryStep(Base):
         made = entry(self.root)
         with mock.patch("room.create_steps.registry.create", return_value=made) as create:
             record = flow.advance(until="registry")
-        create.assert_called_once_with(display_name="Beta", project_dir="C:/p/beta", notes=[])
+        create.assert_called_once_with(display_name="Beta", project_dir=PROJECT, notes=[])
         step = next(s for s in record["steps"] if s["step"] == "registry")
         self.assertEqual((step["state"], step["echo"], record["room_id"]), ("done", {"room_id": "beta", "port": 8792, "arc": "beta"}, "beta"))
         self.assertEqual(create_steps.read_stamp(made["room_home"]), flow.create_id)
         marker = pathlib.Path(made["room_home"]) / worktrees.SIBLING_MARKER                    # P46-7: exactly the flag, no path, and it proves the sibling root
         self.assertEqual(json.loads(marker.read_text(encoding="utf-8")), {"sibling": True})
-        self.assertEqual(worktrees.root(made["project_dir"], made["room_home"]), resolve.real("C:/p/beta-wt"))
+        self.assertEqual(worktrees.root(made["project_dir"], made["room_home"]), resolve.real(SIBLING))
         self.assertIs(step_applied(record)["marked"], True)
 
     def test_a_marker_that_cannot_be_written_or_proven_is_failed_by_name_and_leaves_none(self):
@@ -106,7 +113,7 @@ class RegistryStep(Base):
         made = entry(self.root)
         home = pathlib.Path(made["room_home"])
         for label, rows, patch, wanted in (("a write failure", {}, mock.patch.object(create_steps, "write_marker", side_effect=OSError("disk full")), "OSError: disk full"),
-                                           ("an overlap with another project", {"x": {"project_dir": "C:/p/beta-wt/app"}}, contextlib.nullcontext(),
+                                           ("an overlap with another project", {"x": {"project_dir": SIBLING + "/app"}}, contextlib.nullcontext(),
                                             "overlaps")):
             with self.subTest(label=label), patch:
                 self.rows = rows
@@ -202,7 +209,7 @@ class RegistryStep(Base):
         """P46-7: adopted() reads presence AND root(), so a missing, malformed or sibling-overlapping marker never reads as a healthy root."""
         for label, text, rows in (("no marker", None, {}), ("a marker that names a path", '{"sibling": true, "root": "C:/x"}', {}),
                                   ("a flag that is not true", '{"sibling": false}', {}),
-                                  ("a sibling over another project", '{"sibling": true}', {"x": {"project_dir": "C:/p/beta-wt/app"}})):
+                                  ("a sibling over another project", '{"sibling": true}', {"x": {"project_dir": SIBLING + "/app"}})):
             with self.subTest(label=label):
                 flow = self.flow()
                 made = entry(self.root, "beta")
@@ -494,32 +501,32 @@ class OtherSteps(Base):
     def test_check_refuses_a_long_display_name_whenever_the_scaffold_step_will_run_and_not_when_the_form_says_false(self):
         for label, extra in (("true", {"scaffold": True}), ("omitted", {})):
             with self.subTest(label):
-                record = self.bare({"display_name": "x" * 41, "project_dir": "C:/p/beta", **extra}).advance()      # revw 1005449 (2): auto mode gets the preflight too
+                record = self.bare({"display_name": "x" * 41, "project_dir": PROJECT, **extra}).advance()      # revw 1005449 (2): auto mode gets the preflight too
                 self.assertEqual((record["steps"][0]["state"], record["steps"][0]["echo"]), ("failed", {"status": 400}))
-        record = self.flow({"display_name": "x" * 41, "project_dir": "C:/p/beta"}).advance(until="check")           # scaffold false (flow's default)
+        record = self.flow({"display_name": "x" * 41, "project_dir": PROJECT}).advance(until="check")           # scaffold false (flow's default)
         self.assertEqual(record["steps"][0]["state"], "done")
 
     def test_check_refuses_a_scaffold_that_is_not_a_literal_true_or_false_by_name_and_1_and_0_and_null_are_not_booleans(self):
         for value in ("yes", "false", 1, 0, [], {}, None):
             with self.subTest(value=value):
-                record = self.bare({"display_name": "B", "project_dir": "C:/p/beta", "scaffold": value}).advance()
+                record = self.bare({"display_name": "B", "project_dir": PROJECT, "scaffold": value}).advance()
                 step = record["steps"][0]
                 self.assertEqual((step["state"], step["echo"], step["reason"]), ("failed", {"status": 400}, "scaffold must be true or false"))
                 self.assertEqual({row["state"] for row in record["steps"][1:]}, {"pending"})          # nothing after it ran
 
     def test_a_scaffold_false_skips_the_step_and_a_refusal_maps_to_todays_409_text(self):
-        record = self.flow({"display_name": "B", "project_dir": "C:/p/beta", "scaffold": False}).advance(until="scaffold")
+        record = self.flow({"display_name": "B", "project_dir": PROJECT, "scaffold": False}).advance(until="scaffold")
         self.assertEqual(record["steps"][1]["state"], "skipped")
         err = scaffold.ScaffoldError("git", "git init exited 128", ["check", "files"], ["CLAUDE.md"])
         with mock.patch("room.scaffold.scaffold", side_effect=err):
-            step = self.flow({"display_name": "B", "project_dir": "C:/p/beta", "scaffold": True}).advance(until="scaffold")["steps"][1]
+            step = self.flow({"display_name": "B", "project_dir": PROJECT, "scaffold": True}).advance(until="scaffold")["steps"][1]
         self.assertEqual((step["state"], step["echo"]), ("failed", {"status": 409}))
         for text in ("Failed at git", "check, files", "CLAUDE.md", "no room was registered"):
             self.assertIn(text, step["reason"])
 
     def test_a_registry_refusal_after_a_scaffold_names_the_folder_and_group_apart(self):
         made = {"group": "beta", "canon_group": "added", "git": "ok", "done": ["check"]}
-        flow = self.flow({"display_name": "B", "project_dir": "C:/p/beta", "scaffold": True})
+        flow = self.flow({"display_name": "B", "project_dir": PROJECT, "scaffold": True})
         with mock.patch("room.scaffold.scaffold", return_value=made), mock.patch("room.scaffold_step.observe", return_value=COMPLETE), \
                 mock.patch("room.create_steps.registry.create", side_effect=registry.RegistryError("at most 100 rooms")):
             step = flow.advance()["steps"][2]
@@ -529,20 +536,20 @@ class OtherSteps(Base):
 
     def test_the_registry_gets_the_scaffolded_projects_foundation_unless_the_form_names_one_and_never_after_a_skip(self):
         made = {"group": "beta", "canon_group": "added", "git": "ok", "done": ["check"], "added": ["CLAUDE.md"]}
-        form = {"display_name": "B", "project_dir": "C:/p/beta", "scaffold": True}
-        want = os.path.join("C:/p/beta", "canon", "foundation")
+        form = {"display_name": "B", "project_dir": PROJECT, "scaffold": True}
+        want = os.path.join(PROJECT, "canon", "foundation")
         for extra, expected in (({}, want), ({"canon_foundation": "C:/mine"}, "C:/mine")):
             with self.subTest(form=extra), mock.patch("room.scaffold.scaffold", return_value=made), mock.patch("room.scaffold_step.observe", return_value=COMPLETE), \
                     mock.patch("room.create_steps.registry.create", return_value=entry(self.root)) as create, mock.patch("room.create_steps.room_tasks.ensure_task"):
                 self.flow({**form, **extra}).advance(until="registry")
             self.assertEqual(create.call_args.kwargs["canon_foundation"], expected)
         with mock.patch("room.create_steps.registry.create", return_value=entry(self.root)) as create, mock.patch("room.create_steps.room_tasks.ensure_task"):
-            self.flow({"display_name": "B", "project_dir": "C:/p/beta"}).advance(until="registry")           # scaffold false: the form's own fields only
+            self.flow({"display_name": "B", "project_dir": PROJECT}).advance(until="registry")           # scaffold false: the form's own fields only
         self.assertNotIn("canon_foundation", create.call_args.kwargs)
 
     def test_an_adopted_group_seeds_the_room_id_only_when_it_differs_from_the_folder_and_the_form_gave_no_arc(self):
         """G120: the registry's generated-id base is the adopted group; arc stays None, so registry.create's one-room-per-folder refusal still runs."""
-        form = {"display_name": "E", "project_dir": "C:/p/code", "scaffold": True}
+        form = {"display_name": "E", "project_dir": PROJECT_CODE, "scaffold": True}
         for group, extra, base in (("egret", {}, "egret"), ("egret", {"arc": "mine"}, None), ("code", {}, None)):
             made = {"group": group, "canon_group": "present", "git": "kept", "done": ["check"], "added": ["CLAUDE.md"]}
             with self.subTest(group=group, extra=extra), mock.patch("room.scaffold.scaffold", return_value=made), \
@@ -569,7 +576,7 @@ class OtherSteps(Base):
     def test_a_task_waits_and_runs_nothing_when_start_now_is_off(self):
         with mock.patch("room.create_steps.registry.create", return_value=entry(self.root)), \
                 mock.patch("room.create_steps.room_tasks.ensure_task") as ensure:
-            flow = self.flow({"display_name": "B", "project_dir": "C:/p/b", "start_now": False})
+            flow = self.flow({"display_name": "B", "project_dir": PROJECT_B, "start_now": False})
             flow.advance(until="task")
         self.assertEqual((self.states(flow)["task"], ensure.call_count, self.launch.call_count), ("waiting", 0, 0))
 
@@ -577,12 +584,12 @@ class OtherSteps(Base):
         for value in (False, 0, "false", None):
             with self.subTest(start_now=value), mock.patch("room.create_steps.registry.create", return_value=entry(self.root)), \
                     mock.patch("room.create_steps.room_tasks.ensure_task") as ensure:
-                flow = self.flow({"display_name": "B", "project_dir": "C:/p/b", "start_now": value})
+                flow = self.flow({"display_name": "B", "project_dir": PROJECT_B, "start_now": value})
                 flow.advance(until="task")
                 self.assertEqual((self.states(flow)["task"], ensure.call_count, self.launch.call_count), ("waiting", 0, 0))
         with mock.patch("room.create_steps.registry.create", return_value=entry(self.root)), \
                 mock.patch("room.create_steps.room_tasks.ensure_task") as ensure:
-            flow = self.flow({"display_name": "B", "project_dir": "C:/p/b", "start_now": True})
+            flow = self.flow({"display_name": "B", "project_dir": PROJECT_B, "start_now": True})
             flow.advance(until="task")
         self.assertEqual((self.states(flow)["task"], ensure.call_count, self.launch.call_count), ("done", 1, 1))
 
@@ -605,7 +612,7 @@ class OtherSteps(Base):
             with self.subTest(word=word), mock.patch("room.create_steps.registry.create", return_value=entry(self.root)), \
                     mock.patch("room.create_steps.room_tasks.ensure_task"):
                 self.launch.return_value = {"id": "beta", "launch": word}
-                flow = self.bare({"scaffold": False, "display_name": "B", "project_dir": "C:/p/b"}, names=("check", "scaffold", "registry", "task"))
+                flow = self.bare({"scaffold": False, "display_name": "B", "project_dir": PROJECT_B}, names=("check", "scaffold", "registry", "task"))
                 flow.advance(until="task")
                 step = self.task_step(flow)
                 self.assertEqual((step["state"], step["echo"]), ("done", {"task": "ensured", "launch": word}))
@@ -668,12 +675,12 @@ class VerifyFirstAnchor(Base):
         self.seating = [{"chair": "oc", "generation": 3, "booted": True, "roles": ["OC"]}, {"chair": "engi", "generation": 1, "booted": True, "roles": ["ENG"]}]
         self.seeded, self.card = ["oc", "engi"], "reviewed"
         self.head, self.asked = (200, {"status": "head", "oid": TIP}, "r"), []
-        self.status, self.fail = 200, None
+        self.status, self.link_fail = 200, None
         self.link.call.side_effect = self.answer
 
     def answer(self, room_id, endpoint, body=None):
-        if self.fail:
-            raise self.fail
+        if self.link_fail:
+            raise self.link_fail
         return self.status, {"data": self.manifest if endpoint == "read" else {"seating": self.seating}}, "r"
 
     def remote(self, room_id, endpoint, body=None):
@@ -779,7 +786,7 @@ class VerifyFirstAnchor(Base):
         self.waits("answered 500 without data")
         for kind in ("not-enrolled", "unreachable", "timeout"):
             self.reset()
-            self.fail = steward_link.StewardLinkError(kind, "x")
+            self.link_fail = steward_link.StewardLinkError(kind, "x")
             self.waits(f"did not answer ({kind})")
         self.reset()
         self.rows["beta"]["canon_foundation"] = None
@@ -884,11 +891,11 @@ class VerifyFirstAnchor(Base):
     def run_trust_flow(self, trust_effect, ensure_effect=None):
         """check..task over a scaffolded form, with the trust writer and the git root patched (no test reaches the real ~/.claude.json)."""
         made = {"group": "beta", "canon_group": "added", "git": "ok", "done": ["check"], "mode": "new", "added": ["CLAUDE.md"]}      # trust needs the actual mode: new
-        form = {"display_name": "B", "project_dir": "C:/p/beta", "scaffold": True}
+        form = {"display_name": "B", "project_dir": PROJECT, "scaffold": True}
         with mock.patch("room.scaffold.scaffold", return_value=made), mock.patch("room.scaffold_step.observe", return_value=COMPLETE), \
                 mock.patch("room.create_steps.registry.create", return_value=entry(self.root)), \
                 mock.patch("room.create_steps.room_tasks.ensure_task", side_effect=ensure_effect) as ensure, \
-                mock.patch("room.trust_step.git_root", return_value="C:/p/beta"), mock.patch("room.trust_step.trust", side_effect=trust_effect) as trust, \
+                mock.patch("room.trust_step.git_root", return_value=PROJECT), mock.patch("room.trust_step.trust", side_effect=trust_effect) as trust, \
                 mock.patch("room.trust_step.read_trusted", return_value=True):
             flow = self.bare(form, names=("check", "scaffold", "registry", "trust", "task"))
             flow.advance()
@@ -946,7 +953,7 @@ class ResumeAfterFailed(Base):
         patcher = mock.patch.object(guest_step, "steward_link", mock.Mock(call=call, StewardLinkError=steward_link.StewardLinkError))
         patcher.start()
         self.addCleanup(patcher.stop)
-        flow = create_steps.new_flow({"display_name": "B", "project_dir": "C:/p/b", "guest": "gus"}, self.store, {"guest": guest_step.GuestStep()})
+        flow = create_steps.new_flow({"display_name": "B", "project_dir": PROJECT_B, "guest": "gus"}, self.store, {"guest": guest_step.GuestStep()})
         record = flow.record()
         record["room_id"] = "beta"
         self.store.save(record)
@@ -998,9 +1005,9 @@ class ResumeAfterFailed(Base):
                     raise canon.CanonError("a source will not read")
                 return {"state": "starter" if self.present else "absent", "review": "starter", "stale": [], "uncovered": []}
         cards = Cards()
-        self.rows = {"beta": dict(entry(self.root), project_dir="C:/p/beta", canon_foundation="C:/p/beta/canon/foundation")}
+        self.rows = {"beta": dict(entry(self.root), project_dir=PROJECT, canon_foundation=os.path.join(PROJECT, "canon", "foundation"))}
         said = lambda room_id, endpoint, body=None, receipt_id=None: (200, {"receipt": {"id": receipt_id}, "outcome": "ok"}, receipt_id)   # the ask never reaches the real link
-        flow = create_steps.new_flow({"display_name": "B", "project_dir": "C:/p/beta"}, self.store, {"card": card_step.CardStep(call=said)})
+        flow = create_steps.new_flow({"display_name": "B", "project_dir": PROJECT}, self.store, {"card": card_step.CardStep(call=said)})
         record = flow.record()
         record["room_id"] = "beta"
         self.store.save(record)
@@ -1022,7 +1029,7 @@ class GitRegistration(Base):
         return create_flow.Ctx({"create_id": "a" * 32, "room_id": None, "form": form, "steps": steps})
 
     def test_a_form_with_no_git_key_skips_the_step_and_the_step_is_in_the_table_before_registry(self):
-        got = create_steps.STEPS["git"].prepare(self.record({"display_name": "B", "project_dir": "C:/p/b"}))
+        got = create_steps.STEPS["git"].prepare(self.record({"display_name": "B", "project_dir": PROJECT_B}))
         self.assertEqual(got.state, "skipped")
         names = list(create_steps.STEPS)
         self.assertLess(names.index("scaffold"), names.index("git"))
@@ -1031,7 +1038,7 @@ class GitRegistration(Base):
     def test_a_form_with_some_git_keys_is_a_named_409_not_a_skip(self):
         for key in create_steps.GIT_KEYS:
             with self.subTest(key=key):
-                got = create_steps.STEPS["git"].prepare(self.record({"project_dir": "C:/p/b", key: "x"}))
+                got = create_steps.STEPS["git"].prepare(self.record({"project_dir": PROJECT_B, key: "x"}))
                 self.assertEqual((got.state, got.echo), ("failed", {"status": 409}))
                 self.assertIn("needs", got.reason)
 

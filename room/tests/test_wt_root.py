@@ -20,7 +20,10 @@ MARK = '{"sibling": true}'
 
 
 def junction(link, target):
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        pathlib.Path(link).symlink_to(target, target_is_directory=True)   # the POSIX form of a directory junction
 
 
 def linked(project, tree):

@@ -4,6 +4,7 @@ project's memory folder; the live one is never read or written here.
     python -m unittest room.tests.test_memory
 """
 import hashlib
+import os
 import pathlib
 import tempfile
 import unittest
@@ -26,7 +27,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.dir = pathlib.Path(self._tmp.name)
+        self.dir = pathlib.Path(os.path.realpath(self._tmp.name))     # the real spelling: /var is a link on macOS
         self.mem = self.dir / "memory"
         self.mem.mkdir()
         (self.mem / "MEMORY.md").write_text("- [Old](old.md) — an old one\n", encoding="utf-8")
@@ -259,7 +260,7 @@ class Folder(unittest.TestCase):
     def test_the_folder_is_claudes_for_the_repo(self):
         with patch.object(memory.config, "PROJECT_DIR", pathlib.Path(r"C:\projects\sample\tsar")), \
                 patch.object(memory.config, "PROJECTS_DIR", pathlib.Path(r"C:\h\.claude\projects")):
-            self.assertEqual(memory.folder(), r"C:\h\.claude\projects\C--projects-sample-tsar\memory")
+            self.assertEqual(memory.folder(), os.path.join(r"C:\h\.claude\projects", "C--projects-sample-tsar", "memory"))
 
 
 if __name__ == "__main__":

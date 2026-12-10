@@ -36,7 +36,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.dir = pathlib.Path(self._tmp.name)
+        self.dir = pathlib.Path(os.path.realpath(self._tmp.name))       # /var is a link on macOS
         jsonstore._cache.clear()
         was = roomconfig.freeze(RoomConfig(chairs={c: Chair("claude", roles=("OC",) if c == "oc" else ("ENG",), arc=ARC)
                                                    for c in CHAIRS}))
@@ -1086,7 +1086,8 @@ class Join(Base):
         return self.invite()["prompt"].split(", then join", 1)[0]
 
     def test_the_boot_project_is_the_group_rooted_at_the_room_folder_not_the_room_id(self):
-        self.groups = {"acme-website": {"root": str(self.proj).upper(), "boot_doc": self.BOOT_DOC},
+        # A case-different spelling is the same folder only where the filesystem folds case (Windows).
+        self.groups = {"acme-website": {"root": str(self.proj).upper() if os.name == "nt" else str(self.proj), "boot_doc": self.BOOT_DOC},
                        "elsewhere": {"root": str(self.dir / "other"), "boot_doc": self.BOOT_DOC}}
         self.assertEqual(self.prompt_tag(), "Run /boot acme-website")
 
@@ -1367,7 +1368,7 @@ class Wake(Base):
         (argv, kw), = self.calls
         self.assertEqual(argv[1:], ["queue", "--thread", THREAD, "--message", guests_mod.WAKE_TEXT.format(name="chatgpt")])
         self.assertNotIn(first, argv[-1], "the line carries no mail content")
-        self.assertEqual(kw["creationflags"], subprocess.CREATE_NO_WINDOW, "the hidden daemon's child never opens a console")
+        self.assertEqual(kw["creationflags"], getattr(subprocess, "CREATE_NO_WINDOW", 0), "the hidden daemon's child never opens a console")
         self.assertEqual(self.events("guest_wake")[0]["covered"], [first])
         again = guests_mod.Guests(self.store, self.log, directory=self.dir / "guests", run=self.fake)
         again.sessions = self.sessions
@@ -1615,7 +1616,7 @@ class ClaudeWake(Base):
         self.assertEqual(argv, [sys.executable, "-m", "room.claude_knock", SESSION], "the session id is the only argument")
         self.assertEqual((kw["cwd"], kw["timeout"], kw["stdout"], kw["stderr"], kw["creationflags"]),
                          (config.REPO, guests_mod.KNOCK_TIMEOUT_S, subprocess.DEVNULL, subprocess.DEVNULL,
-                          subprocess.CREATE_NO_WINDOW))
+                          getattr(subprocess, "CREATE_NO_WINDOW", 0)))
         self.assertEqual(self.events("guest_wake")[0], {"event": "guest_wake", "guest": "ccguest", "session": SESSION,
                                                          "covered": [first], "at": 1000.0})
         again = guests_mod.Guests(self.store, self.log, directory=self.dir / "guests", run=self.fake,

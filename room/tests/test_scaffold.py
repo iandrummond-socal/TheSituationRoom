@@ -320,7 +320,8 @@ class Refusals(Base):
         gone = self.tmp / "old" / "My Project"
         self.sources.write_text(json.dumps({"My-Project": {"root": str(gone)}}), encoding="utf-8")
         with self.assertRaises(scaffold.ScaffoldError) as e:
-            self.run_scaffold(claimed=[str(gone).upper()])        # a live room's project_dir, case-folded as the registry keys it
+            # a live room's project_dir, case-folded as the registry keys it (only Windows folds case)
+            self.run_scaffold(claimed=[str(gone).upper() if os.name == "nt" else str(gone)])
         self.assertEqual(e.exception.step, "check")
         self.assertFalse(self.root.exists())
         self.assertEqual(self.groups()["My-Project"]["root"], str(gone))
@@ -348,7 +349,7 @@ class Refusals(Base):
         replace dropped the whole old row. Only FileNotFoundError on a path whose drive or share answers is absence."""
         gone = self.tmp / "old" / "My Project"
         row = {"root": str(gone), "serve_dirs": ["canon"], "extra": 1}
-        anchor = os.path.normcase(os.path.splitdrive(str(gone))[0] + "\\")
+        anchor = os.path.normcase(os.path.splitdrive(str(gone))[0] + ("\\" if os.name == "nt" else "/"))
         cases = {"offline anchor": ({anchor}, OSError(53, "network path was not found"), "does not answer"),
                  "permission error": ({os.path.normcase(str(gone))}, PermissionError(13, "denied"), "cannot be read")}
         for name, (failing, error, reason) in cases.items():

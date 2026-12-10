@@ -15,7 +15,8 @@ from room.tests.test_roles import Frozen
 
 ROOT = str(config.REPO)
 ROOT_FWD = ROOT.replace("\\", "/")
-MSYS_ROOM = "/" + ROOT[0].lower() + ROOT[2:].replace("\\", "/") + "/room"
+# Git Bash spells a drive C:/x as /c/x; a POSIX root has no drive, so the absolute form is already its own.
+MSYS_ROOM = (("/" + ROOT[0].lower() + ROOT[2:]) if ROOT[1:2] == ":" else ROOT.replace("\\", "/")) + "/room"
 PS, SH = "PowerShell", "Bash"
 ASKS = [                                                  # a copy into the live meta directory, every spelling
     (PS, "Copy-Item _scratch/config.py room/"),

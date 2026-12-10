@@ -4,6 +4,7 @@ is the live frame instance (peer.frame_host_owned), for the three toast paths on
     python -m unittest room.tests.test_private_get
 """
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -159,6 +160,7 @@ class HostProof(unittest.TestCase):
         self.assertNotIn("secret", " ".join(self.check(pid=200)[1:]))
 
 
+@unittest.skipUnless(os.name == "nt", "the venv pythonw.exe redirector and the WebView2 frame are Windows")
 class RedirectorShape(unittest.TestCase):
     """The frame as it really runs (measured on the live box): the venv's pythonw.exe is a redirector that starts the base interpreter, and
     the base interpreter is the process that owns the toast poller's sockets. A stub that returns the venv path for the socket owner
@@ -223,6 +225,7 @@ class RedirectorShape(unittest.TestCase):
         self.assertEqual(self.check(3412), (True, ""))
 
 
+@unittest.skipUnless(os.name == "nt", "the process snapshot is Win32 (peer.ctypes.WinDLL)")
 class SnapshotFailure(unittest.TestCase):
     def test_a_failed_process_snapshot_is_an_empty_table_and_nothing_raises(self):
         k32 = mock.MagicMock()

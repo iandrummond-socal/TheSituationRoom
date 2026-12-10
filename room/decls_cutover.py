@@ -27,13 +27,18 @@ FIND_LIBRARIANS = ("Get-CimInstance Win32_Process | Where-Object { $_.Name -eq '
 
 def running_librarians():
     """-> the pids of every python.exe whose command line names canon_librarian. A scan that fails refuses (fail closed)."""
+    posix = os.name != "nt"
+    argv = ["ps", "-axo", "pid=,command="] if posix else ["powershell", "-NoProfile", "-Command", FIND_LIBRARIANS]
     try:
-        done = subprocess.run(["powershell", "-NoProfile", "-Command", FIND_LIBRARIANS], capture_output=True, text=True, timeout=30,
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=30,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError) as exc:
         raise RegistryError(f"could not scan for running librarians ({type(exc).__name__}); refusing") from exc
     if done.returncode != 0:
         raise RegistryError(f"the librarian scan failed (rc {done.returncode}); refusing")
+    if posix:      # ps prints one "<pid> <command line>" per process; the interpreter is not always named python.exe
+        return [int(line.split(None, 1)[0]) for line in done.stdout.splitlines()
+                if line.strip() and "canon_librarian" in line]
     return [int(line) for line in done.stdout.split() if line.isdigit()]
 
 

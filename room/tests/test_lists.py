@@ -3,6 +3,7 @@ A mark follows its item KEY, never its position; a republish keeps a mark only f
 record (not mail, wakes nobody) and comes back through boot replay; every refusal names its cause and writes nothing.
 """
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -116,20 +117,27 @@ class Lists(unittest.TestCase):
         return out if isinstance(out, str) else lists.rows(lists.events_of(self.store), ARC)[0]["items"][0]["links"]
 
     def test_one_item_mixes_a_web_link_a_folder_and_a_document_in_order(self):
-        mixed = [{"label": "Apply", "url": "https://a.com/j"}, {"label": "Folder", "url": "C:\\Users\\someone\\Jobs"},
-                 {"label": "Cover letter", "url": "C:/Users/someone/Jobs/Cover Letter.pdf"}]
+        local = "C:/Users/someone/Jobs" if os.name == "nt" else "/Users/someone/Jobs"
+        mixed = [{"label": "Apply", "url": "https://a.com/j"},
+                 {"label": "Folder", "url": local.replace("/", "\\") if os.name == "nt" else local},
+                 {"label": "Cover letter", "url": local + "/Cover Letter.pdf"}]
         self.assertEqual(self.links_of(mixed), mixed)                           # a path with a space is fine in a button
 
     def test_a_file_url_is_kept_as_the_drive_path_and_nothing_must_exist(self):
-        got = self.links_of([{"label": "R", "url": "file:///C:/Users/someone/Not%20Yet/resume.pdf"}])
-        self.assertEqual(got, [{"label": "R", "url": "C:/Users/someone/Not Yet/resume.pdf"}])
+        url, want = (("file:///C:/Users/someone/Not%20Yet/resume.pdf", "C:/Users/someone/Not Yet/resume.pdf") if os.name == "nt"
+                     else ("file:///Users/someone/Not%20Yet/resume.pdf", "/Users/someone/Not Yet/resume.pdf"))
+        got = self.links_of([{"label": "R", "url": url}])
+        self.assertEqual(got, [{"label": "R", "url": want}])
 
     def test_local_targets_the_open_route_would_refuse_are_refused_at_publish_by_name(self):
         from room import config
+        home = "C:/Users/someone" if os.name == "nt" else "/Users/someone"
         bad = [("\\\\host\\share\\a.pdf", "drive path"), ("relative\\a.pdf", "http or https address or a local drive"),
-               ("C:\\a.pdf:stream", "alternate data stream"), ("C:\\keys\\id_rsa", "credential"),
-               ("C:\\work\\.env", "credential"), (str(config.ROOM_HOME / "state" / "room.token"), "room secret"),
+               (f"{home}/keys/id_rsa", "credential"), (f"{home}/work/.env", "credential"),
+               (str(config.ROOM_HOME / "state" / "room.token"), "room secret"),
                ("file://host/share/a.pdf", "local drive path"), ("file:///C:/a.pdf?x=1", "local drive path")]
+        if os.name == "nt":     # an alternate data stream is a Windows path form
+            bad.insert(2, ("C:\\a.pdf:stream", "alternate data stream"))
         for url, why in bad:
             with self.subTest(url=url):
                 out = self.links_of([{"label": "x", "url": url}])

@@ -35,7 +35,7 @@ class Installs(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.tmp = pathlib.Path(tmp.name)
+        self.tmp = pathlib.Path(os.path.realpath(tmp.name))     # the real spelling: /var is a link on macOS
         self.repo, self.root = self.tmp / "repo", self.tmp / "app"
         self.repo.mkdir()
         git(self.repo, "init", "-b", "main")
@@ -644,6 +644,7 @@ EXE_SOURCE = pathlib.Path(install.__file__).with_name("launcher_src") / "TsarLau
 SELFTEST_LIES = "public static class P { public static int Main(string[] a) { System.Console.Out.WriteLine(\"not a hash\"); return 0; } }\n"
 
 
+@unittest.skipUnless(os.name == "nt", "the in-box csc and a .exe launcher are Windows-only")
 class ExeLauncher(unittest.TestCase):
     """P49-24: a version with room/launcher_src/TsarLaunch.cs is built with the in-box csc and selftested BEFORE anything live is touched,
     publishes tsar_launch.exe and not the .vbs, and is refused as a rollback target while any registered task action is the exe."""

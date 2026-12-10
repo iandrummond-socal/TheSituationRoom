@@ -6,6 +6,7 @@ sid; undeclare keeps the legacy librarian's any-sid reach and records the verifi
 read by the room's own parser; and the output matches the legacy librarian's where it should (the oracle is its source, skipped when it is
 not on the machine)."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -82,7 +83,8 @@ class Gate(Base):
 
     def test_the_room_check_names_down_wrong_id_missing_key_old_path_and_unreadable_rooms(self):
         want = str(self.decls.path)
-        answers = {1: {"room_id": "ok", "decls_path": want.replace("\\", "/").upper()},      # same file, spelled differently
+        # same file, spelled differently: case-folded on Windows, a trailing slash on a case-sensitive POSIX disk
+        answers = {1: {"room_id": "ok", "decls_path": want.replace("\\", "/").upper() if os.name == "nt" else want + "/"},
                    2: None, 3: {"room_id": "other", "decls_path": want}, 4: {"room_id": "oldbuild"},
                    5: {"room_id": "stale", "decls_path": r"c:\claude-MCP\config\anchor_sessions.json"}, 6: OSError("hung")}
         rooms = {name: {"port": port} for port, name in zip(answers, ("ok", "down", "wrong", "oldbuild", "stale", "hung"))}
@@ -154,6 +156,7 @@ class Lock(Base):
             self.as_(OWNER, canon_decls.declare, arc="P_one")
         self.assertFalse(self.decls.written.exists())
 
+    @unittest.skipUnless(os.name == "nt", "the lock holder uses msvcrt")
     def test_another_process_holding_the_lock_blocks_a_write_by_name(self):
         holder = subprocess.Popen([sys.executable, "-c", (
             "import msvcrt,sys,time\n"

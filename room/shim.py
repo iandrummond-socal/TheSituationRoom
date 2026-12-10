@@ -1262,7 +1262,7 @@ if sys.platform != "win32":
         if not out:
             return None
         try:
-            return time.mktime(time.strptime(out, "%a %b %d %H:%M:%S %Y"))
+            return int(time.mktime(time.strptime(out, "%a %b %d %H:%M:%S %Y")))     # whole epoch seconds, as a pid's id
         except ValueError:
             return None
 
@@ -1279,7 +1279,7 @@ if sys.platform != "win32":
             return False
         try:
             os.kill(pid, 0)
-        except ProcessLookupError:
+        except (ProcessLookupError, OverflowError):   # a pid past C int cannot exist here
             return False
         except PermissionError:
             pass
@@ -1439,8 +1439,36 @@ if sys.platform != "win32":
                 return int(line.split()[1]) * 1024
         raise ShimError("cannot read available memory")
 
+    def _process_memory():
+        """This process's memory in bytes. POSIX has no per-process PrivateUsage counter: the OS's own peak
+        resident set is the stand-in, reported in bytes on macOS and in KiB on Linux."""
+        import resource
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        rss = rss if sys.platform == "darwin" else rss * 1024
+        return {"private": rss, "working_set": rss, "peak_working_set": rss, "pagefile": rss, "peak_pagefile": rss}
+
+    def _private_bytes():
+        return _process_memory()["private"]
+
+    def _run_in_job(argv, timeout, *, env, data=b"", cwd=None, what="the child"):
+        """POSIX has no job object: the child leads its own new session instead, so a timeout kills the whole
+        process group. Same contract as the Windows one: -> (rc, stdout, stderr) with `data` on stdin."""
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
+                             env=env, start_new_session=True)
+        try:
+            out, err = p.communicate(data, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(p.pid, signal.SIGKILL)     # the whole group: a child still holding the pipes would keep the drain open
+            p.communicate()
+            raise
+        return p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
     PseudoConsole = _PosixPseudoConsole
     free_ram = _free_ram
+    process_memory = _process_memory
+    private_bytes = _private_bytes
+    run_in_job = _run_in_job
     created_at = _created_at
     alive = _alive
     end_by_identity = _end_by_identity

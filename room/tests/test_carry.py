@@ -36,7 +36,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        tmp = pathlib.Path(self._tmp.name)
+        tmp = pathlib.Path(os.path.realpath(self._tmp.name))       # /var is a link on macOS
         self.root = tmp / "relay"
         self.arc = self.root / ARC
         for f in ("inbox", "read"):

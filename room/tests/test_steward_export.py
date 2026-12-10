@@ -5,6 +5,7 @@ refusals and caps. A real store and log over a temp root; no network, no link, n
 """
 import dataclasses
 import json
+import os
 import pathlib
 import tempfile
 import unittest
@@ -252,9 +253,13 @@ class State(Base):
         self.store.usage = {"reporters": [], "absent": {}}
         self.assertEqual(ex.state(self.store, ARC)["usage"], {"reporters": []})
 
-    ROOTS = {"room_id": "alpha", "boot_id": "22dbbbf1c80c", "code_ref": "a" * 40, "home": "C:\\rooms\\alpha",
-             "chairs": "C:\\rooms\\alpha\\chairs", "state": "C:\\rooms\\alpha\\state"}
-    ENTRY = {"id": "alpha", "room_home": "C:\\rooms\\alpha"}
+    # A drive path is not absolute on POSIX, so the room's home is spelled per platform (the registry compares it).
+    HOME = "C:\\rooms\\alpha" if os.name == "nt" else os.path.realpath("/tmp/rooms/alpha")
+    ROOTS = {"room_id": "alpha", "boot_id": "22dbbbf1c80c", "code_ref": "a" * 40, "home": HOME,
+             "chairs": os.path.join(HOME, "chairs"), "state": os.path.join(HOME, "state")}
+    ENTRY = {"id": "alpha", "room_home": HOME}
+    SAME_CHAIRS = "c:/ROOMS/alpha/chairs/" if os.name == "nt" else ROOTS["chairs"] + "/"      # same folder, another spelling
+    ELSEWHERE = "D:\\elsewhere" if os.name == "nt" else os.path.realpath("/tmp/elsewhere")
 
     def test_roots_are_a_fixed_whitelist_and_absent_roots_say_unknown(self):
         out = ex.state(self.store, ARC, roots=dict(self.ROOTS, token="t" * 40, env={"PATH": "x"}, requested="C:/other"))
@@ -265,10 +270,10 @@ class State(Base):
     def test_roots_check_is_ok_only_on_exact_agreement_on_this_boot_and_ref(self):
         check = lambda section, boot="22dbbbf1c80c", ref="a" * 40: ex.roots_check(section, self.ENTRY, boot, ref)
         self.assertEqual(check(self.ROOTS), (True, ""))
-        self.assertTrue(check(dict(self.ROOTS, chairs="c:/ROOMS/alpha/chairs/"))[0])        # same folder, another spelling
+        self.assertTrue(check(dict(self.ROOTS, chairs=self.SAME_CHAIRS))[0])        # same folder, another spelling
         for label, got in (("marker", {"unknown": "this daemon reports no roots"}), ("none", None),
-                           ("chairs override", check(dict(self.ROOTS, chairs="D:\\elsewhere\\chairs"))),
-                           ("state override", check(dict(self.ROOTS, state="D:\\elsewhere\\state"))),
+                           ("chairs override", check(dict(self.ROOTS, chairs=os.path.join(self.ELSEWHERE, "chairs")))),
+                           ("state override", check(dict(self.ROOTS, state=os.path.join(self.ELSEWHERE, "state")))),
                            ("other room", check(dict(self.ROOTS, room_id="beta"))),
                            ("redacted", check(dict(self.ROOTS, home="[redacted]"))),
                            ("stale boot", check(self.ROOTS, boot="ffffffffffff")),
@@ -283,13 +288,13 @@ class State(Base):
     def test_roots_check_never_raises_on_a_bad_entry_and_names_the_cause_without_echoing_a_value(self):
         check = lambda section=None, entry=None, boot="22dbbbf1c80c", ref="a" * 40: ex.roots_check(
             self.ROOTS if section is None else section, self.ENTRY if entry is None else entry, boot, ref)
-        for label, entry in (("none", False), ("no home", {"id": "alpha"}), ("no id", {"room_home": "C:\\rooms\\alpha"}),
+        for label, entry in (("none", False), ("no home", {"id": "alpha"}), ("no id", {"room_home": self.HOME}),
                              ("home not a string", {"id": "alpha", "room_home": None}),
-                             ("home relative", {"id": "alpha", "room_home": "rooms\\alpha"})):
+                             ("home relative", {"id": "alpha", "room_home": "rooms/alpha"})):
             with self.subTest(entry=label):
                 self.assertEqual(check(entry=entry), (False, "the registry entry is malformed"))
-        causes = ((dict(self.ROOTS, home="C:\\[redacted]\\alpha"), "roots.home was redacted by the export scrub"),
-                  (dict(self.ROOTS, chairs="C:\\" + "x" * 258 + "…"), "roots.chairs was clipped at the export cap"),
+        causes = ((dict(self.ROOTS, home=os.path.join(os.path.dirname(self.HOME), "[redacted]", "alpha")), "roots.home was redacted by the export scrub"),
+                  (dict(self.ROOTS, chairs=os.path.sep + "x" * 258 + "…"), "roots.chairs was clipped at the export cap"),
                   ({k: v for k, v in self.ROOTS.items() if k != "code_ref"}, "roots.code_ref is missing (the daemon may not know its ref)"),
                   ({k: v for k, v in self.ROOTS.items() if k != "state"}, "roots.state is missing"))
         for section, why in causes:

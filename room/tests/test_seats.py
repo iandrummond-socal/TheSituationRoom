@@ -4,6 +4,7 @@ activity, and a row for each declared relay seat the roster does not list.
     python -m unittest room.tests.test_seats
 """
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -216,11 +217,13 @@ class Presence(unittest.TestCase):
     def test_a_room_chairs_mirrored_mail_is_not_relay_traffic(self):
         # room:1576: cxv2, a detached room chair, read `relay` because the bridge's copy of its own say came back in.
         mine = dict(say("cc2", "to cxw", 2), meta={"relay_files": ["from_cc2_to_cxw_4.md"]})
-        mirror = dict(say("cc2", "to cxw", 2, relay=True), source={"type": "relay_file", "path": r"C:\relay\A\inbox\from_cc2_to_cxw_4.md"})
+        mirror = dict(say("cc2", "to cxw", 2, relay=True), source={"type": "relay_file",
+                                                                  "path": os.path.join(os.sep, "relay", "A", "inbox", "from_cc2_to_cxw_4.md")})
         r = run([room_row("cc2", "detached")], [mine, mirror])["cc2"]
         self.assertEqual((r["presence"], r["activity"]), ("vacant", "detached"))
         # positive control: a relay file the room did not write still counts
-        other = dict(say("cc2", "by hand", 2, relay=True), source={"type": "relay_file", "path": r"C:\relay\A\inbox\from_cc2_to_cxw_5.md"})
+        other = dict(say("cc2", "by hand", 2, relay=True), source={"type": "relay_file",
+                                                                  "path": os.path.join(os.sep, "relay", "A", "inbox", "from_cc2_to_cxw_5.md")})
         self.assertEqual(run([room_row("cc2", "detached")], [mine, mirror, other])["cc2"]["presence"], "relay")
 
 

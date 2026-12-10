@@ -5,6 +5,7 @@ and a chain that carries a delete is denied.
 
     python -m unittest room.tests.test_qc_rule
 """
+import os
 import pathlib
 import tempfile
 
@@ -12,13 +13,18 @@ from room import config, rules
 from room.tests import rootfix
 from room.tests.test_roles import Frozen
 
-V = r"C:\projects\sample\tsar\_scratch\qc\.venv\Scripts"
-T = r"C:\projects\sample\tsar\_scratch\compaction\occ_tools"
-REPO = r"C:\projects\sample\tsar"
+WINDOWS = os.name == "nt"
+# A drive path is not absolute on POSIX, so the pinned checkout, its tools and the outside targets are spelled per platform.
+PROJECTS = "C:/projects/sample" if WINDOWS else os.path.realpath("/tmp/projects/sample")
+REPO = r"C:\projects\sample\tsar" if WINDOWS else os.path.join(PROJECTS, "tsar")
+OTHER = r"C:\projects\sample\other" if WINDOWS else os.path.join(PROJECTS, "other")
+USER_HOME = r"C:\Users\someone" if WINDOWS else os.path.realpath("/tmp/users/someone")
+V = REPO + (r"\_scratch\qc\.venv\Scripts" if WINDOWS else "/_scratch/qc/.venv/Scripts")
+T = REPO + (r"\_scratch\compaction\occ_tools" if WINDOWS else "/_scratch/compaction/occ_tools")
 
 
 def setUpModule():
-    rootfix.pin(REPO, projects="C:/projects/sample")        # the fixtures spell the checkout as this literal root (P49-10 @ROOT@), under a projects root
+    rootfix.pin(REPO, projects=PROJECTS)       # the fixtures spell the checkout as this literal root (P49-10 @ROOT@), under a projects root
 DEFAULT_ALLOWED = [
     rf"{V}\ruff.exe check {REPO}\room\bridge.py",
     rf"{V}\ruff.exe check --fix {REPO}\room",
@@ -27,7 +33,7 @@ DEFAULT_ALLOWED = [
     rf"{V}\python.exe -c print(1)",
     rf"git -C {REPO} show --stat 01b55d3",
     rf"git -C {REPO}\_scratch\wt\browser diff",
-    rf"git -C C:\projects\other show",
+    rf"git -C {OTHER} show",
     rf"git -C {REPO} diff --output=x.patch",
 ]
 STILL_STOPPED = {
@@ -90,21 +96,21 @@ class ReviewSeatOwnTree(Frozen):
 
     def test_a_reviewer_is_denied_a_write_outside_its_workspace_under_c_projects_or_not(self):
         for chair in ("cxc", "cxw", "occ"):
-            for target in (r"C:\projects\sample\tsar\room\x.py", r"C:\projects\sample\other\x.py",
-                           r"C:\Users\someone\x.txt", str(self.ws.parent / "sibling.txt")):
+            for target in (os.path.join(REPO, "room", "x.py"), os.path.join(OTHER, "x.py"),
+                           os.path.join(USER_HOME, "x.txt"), str(self.ws.parent / "sibling.txt")):
                 for tool in ("Write", "Edit"):
                     with self.subTest(chair=chair, target=target, tool=tool):
                         v = self.write(chair, target, tool)
                         self.assertEqual((v["disposition"], v["class"]), ("deny", "review seat"), v)
 
     def test_one_stray_path_spoils_it_and_an_author_is_not_a_reviewer(self):
-        v = self.r.evaluate("MultiEdit", {"file_path": r"C:\projects\sample\tsar\room\x.py", "edits": []},
+        v = self.r.evaluate("MultiEdit", {"file_path": os.path.join(REPO, "room", "x.py"), "edits": []},
                             str(self.ws), str(self.ws), chair="cxc")
         self.assertEqual((v["disposition"], v["class"]), ("deny", "review seat"), v)
         for chair in ("cc2", "c1", None):
-            v = self.write(chair, r"C:\projects\sample\tsar\room\x.py")
+            v = self.write(chair, os.path.join(REPO, "room", "x.py"))
             self.assertEqual((v["disposition"], v["class"]), ("allow", "default"), (chair, v))
-            v = self.write(chair, r"C:\Users\someone\x.txt")
+            v = self.write(chair, os.path.join(USER_HOME, "x.txt"))
             self.assertEqual((v["disposition"], v["class"]), ("escalate", "write outside the tree"), (chair, v))
 
 

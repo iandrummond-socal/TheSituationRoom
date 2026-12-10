@@ -1,4 +1,5 @@
 """Focused verdict pins for the roster's standing grants."""
+import os
 import pathlib
 import tempfile
 import unittest
@@ -10,10 +11,10 @@ class ToggleGrants(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.ws = pathlib.Path(tmp.name)
+        self.ws = pathlib.Path(os.path.realpath(tmp.name))       # /var is a link on macOS
         other = tempfile.TemporaryDirectory()
         self.addCleanup(other.cleanup)
-        self.other = pathlib.Path(other.name)
+        self.other = pathlib.Path(os.path.realpath(other.name))
         self.perms = {"holder": (), "other": ()}
         self.r = rules.Rules(config.RULES, roles_of=lambda c: (),
                              permissions_of=lambda c: self.perms.get(c, ()))
@@ -157,7 +158,7 @@ class PushDenyText(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.ws = pathlib.Path(tmp.name)
+        self.ws = pathlib.Path(os.path.realpath(tmp.name))       # /var is a link on macOS
         self.roles, self.perms = (), ()
         self.r = rules.Rules(config.RULES, roles_of=lambda c: self.roles, permissions_of=lambda c: self.perms)
 

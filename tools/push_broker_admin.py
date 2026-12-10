@@ -152,7 +152,8 @@ def _input_text(path):
         if not path.is_absolute():
             raise ValueError("relative")
         info = os.lstat(path)
-        if (not stat.S_ISREG(info.st_mode) or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
                 or info.st_size > INPUT_FILE_MAX):
             raise ValueError("not a small plain file")
         with path.open("rb") as source:
@@ -429,7 +430,7 @@ def _git_blob(git, repo, env, oid):
     """One blob's bytes, unmodified (git.run decodes text), never more than MAX_BLOB."""
     with subprocess.Popen([git, "cat-file", "blob", oid], cwd=repo, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          creationflags=subprocess.CREATE_NO_WINDOW) as process:     # the runner has no console: don't open one per blob
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:     # the runner has no console: don't open one per blob
         data = process.stdout.read(MAX_BLOB + 1)
         if len(data) > MAX_BLOB:
             process.kill()
@@ -494,7 +495,8 @@ def _installed(app):
                 extras.append(entry.name)
         for entry in os.scandir(runtime):
             info = entry.stat(follow_symlinks=False)
-            if stat.S_ISREG(info.st_mode) and not info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            if (stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+                    and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
                 found[entry.name] = _digest(pathlib.Path(entry.path).read_bytes())
             else:
                 extras.append("pushbroker/" + entry.name + "/")
@@ -806,7 +808,7 @@ def _registry_state(values):
     if any(value is None for value in values.values()):
         return "missing"
     texts = list(values.values())
-    if not all(isinstance(text, str) and pathlib.PureWindowsPath(text).is_absolute() for text in texts):
+    if not all(isinstance(text, str) and pathlib.Path(text).is_absolute() for text in texts):
         return "invalid"
     if len({os.path.normcase(os.path.normpath(text)) for text in texts}) != 1:
         return "differs"
@@ -861,7 +863,9 @@ def set_registry(registry):
 
 
 def _same_path(left, right):
-    return os.path.normcase(os.path.normpath(left)) == os.path.normcase(os.path.normpath(right))
+    # These are Windows service paths, so a case-only difference is the same path even when the host
+    # (macOS) is case-sensitive: normcase alone is a no-op there.
+    return os.path.normcase(os.path.normpath(left)).casefold() == os.path.normcase(os.path.normpath(right)).casefold()
 
 
 def _carried(old, new):
@@ -945,7 +949,7 @@ def move_registry(from_registry, to_registry):
     Nothing else in a config changes and nothing secret is printed; every grant ends with the stop."""
     elevated()
     old, new = str(from_registry), _registry_arg(to_registry)
-    if not pathlib.PureWindowsPath(old).is_absolute():
+    if not pathlib.Path(old).is_absolute():
         raise policy.Refused("--from must be the absolute path a config names")
     if _same_path(old, new):
         raise policy.Refused("--from and --to name the same registry; nothing to move")

@@ -123,7 +123,7 @@ class Interpreter(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
-    def exe(self, d, name="python.exe"):
+    def exe(self, d, name="python.exe" if os.name == "nt" else "python"):   # which() appends .exe only on Windows
         p = self.tmp / d
         p.mkdir()
         f = p / name

@@ -26,6 +26,7 @@ import json
 import os
 import queue
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -95,21 +96,33 @@ class Server:
         self._replies = queue.Queue()
         self._writing, self._ending = threading.Lock(), threading.Lock()
         env = {key: value for key, value in os.environ.items() if key.upper() in ENV_ALLOW} | ENV_SET
-        self._job = shim.new_job()
+        self._job = None
         try:
-            # Suspended until it is in the job, so nothing it starts can be outside it.
-            self.process = subprocess.Popen(launch.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                            stderr=subprocess.PIPE, cwd=launch.cwd, env=env,
-                                            creationflags=shim.CREATE_NO_WINDOW | shim.CREATE_SUSPENDED)
-            if (not shim.k32.AssignProcessToJobObject(self._job, int(self.process._handle))
-                    or shim.ntdll.NtResumeProcess(int(self.process._handle))):
-                self.process.kill()
-                raise OSError("the language server could not be put in a job, so it was stopped before it ran")
+            if os.name == "nt":
+                # Suspended until it is in the job, so nothing it starts can be outside it.
+                self._job = shim.new_job()
+                self.process = subprocess.Popen(launch.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                stderr=subprocess.PIPE, cwd=launch.cwd, env=env,
+                                                creationflags=shim.CREATE_NO_WINDOW | shim.CREATE_SUSPENDED)
+                if (not shim.k32.AssignProcessToJobObject(self._job, int(self.process._handle))
+                        or shim.ntdll.NtResumeProcess(int(self.process._handle))):
+                    self.process.kill()
+                    raise OSError("the language server could not be put in a job, so it was stopped before it ran")
+            else:
+                # A new session makes the child the leader of its own process group: kill() ends the whole group,
+                # so nothing a server starts outlives it, as the Windows job guarantees. The pid is the group id,
+                # so no syscall here can race a child that has already exited.
+                self.process = subprocess.Popen(launch.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                stderr=subprocess.PIPE, cwd=launch.cwd, env=env,
+                                                start_new_session=True)
+                self._job = self.process.pid
             self._draining = threading.Thread(target=self._drain, name="codeboard-lsp", daemon=True)
             self._draining.start()
             threading.Thread(target=self._read, name="codeboard-lsp", daemon=True).start()
         except BaseException:
-            shim.k32.CloseHandle(self._job)                  # kill-on-close: this also ends a child already running
+            if os.name == "nt" and self._job is not None:
+                shim.k32.CloseHandle(self._job)              # kill-on-close: this also ends a child already running
+            self._job = None
             raise
 
     @property
@@ -122,8 +135,12 @@ class Server:
             if job is None:
                 return
             self.why = why
-            shim.k32.TerminateJobObject(job, 1)
-            shim.k32.CloseHandle(job)
+            if os.name == "nt":
+                shim.k32.TerminateJobObject(job, 1)
+                shim.k32.CloseHandle(job)
+            else:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(job, signal.SIGKILL)
         self.process.wait(timeout=10)
         with contextlib.suppress(OSError):
             self.process.stdin.close()
@@ -264,9 +281,13 @@ def _current(root, path):
 def _in_checkout(root, uri):
     parts = urllib.parse.urlsplit(uri)
     local = urllib.parse.unquote(parts.path)
-    if parts.scheme != "file" or parts.netloc or not re.match(r"/[A-Za-z]:", local):
+    if parts.scheme != "file" or parts.netloc:
         return None
-    return _inside(root, local[1:])
+    if re.match(r"/[A-Za-z]:", local):
+        local = local[1:]                                   # a Windows drive URI: /C:/x -> C:/x
+    elif not local.startswith("/"):
+        return None
+    return _inside(root, local)
 
 
 def _span(path, span):

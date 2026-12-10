@@ -450,15 +450,21 @@ class EngDefault(Frozen):
                 self.assertNotEqual(self.ev("cc2", cmd)["class"], "eng read probe")
 
     def test_a_write_anywhere_under_the_configured_projects_root_is_allowed_and_outside_it_asks(self):
+        # The projects root and the targets are Windows spellings; on POSIX a drive path is just a relative name,
+        # so each is spelled absolutely for the platform.
+        projects = "C:/projects" if os.name == "nt" else "/tmp/projects"
+        inside = (r"C:\projects\sample\other\x.txt", r"C:\projects\sample\tsar\room\x.py") if os.name == "nt" else (
+            projects + "/sample/other/x.txt", projects + "/sample/tsar/room/x.py")
+        outside = r"C:\Users\someone\x.txt" if os.name == "nt" else "/Users/someone/x.txt"
         for chair in ("cc2", "c1", None):        # not a reviewer: a reviewer's own_tree row is test_qc_rule's
-            with self.subTest(chair=chair), mock.patch.object(resolve, "PROJECTS_ROOT", "C:/projects"):   # P49-21: a machine that names it
-                for target in (r"C:\projects\sample\other\x.txt", r"C:\projects\sample\tsar\room\x.py"):
+            with self.subTest(chair=chair), mock.patch.object(resolve, "PROJECTS_ROOT", projects):   # P49-21: a machine that names it
+                for target in inside:
                     v = self.r.evaluate("Write", {"file_path": target, "content": "x"}, REPO, REPO, chair=chair)
                     self.assertEqual((v["disposition"], v["class"]), ("allow", "default"), v)
-                v = self.r.evaluate("Write", {"file_path": r"C:\Users\someone\x.txt", "content": "x"}, REPO, REPO, chair=chair)
+                v = self.r.evaluate("Write", {"file_path": outside, "content": "x"}, REPO, REPO, chair=chair)
                 self.assertEqual((v["disposition"], v["class"]), ("escalate", "write outside the tree"), v)
         disk = rules.Rules(config.RULES, permissions_of=lambda c: ("use_disk",))
-        v = disk.evaluate("Write", {"file_path": r"C:\Users\someone\x.txt", "content": "x"}, REPO, REPO, chair="cc2")
+        v = disk.evaluate("Write", {"file_path": outside, "content": "x"}, REPO, REPO, chair="cc2")
         self.assertEqual((v["disposition"], v["class"]), ("allow", "use disk"), v)
 
     def test_a_bracketed_route_file_is_a_file_name_for_the_path_tools(self):
@@ -492,8 +498,8 @@ class EngDefault(Frozen):
         oc = rules.Rules(config.RULES, roles_of=lambda c: ("OC",), permissions_of=lambda c: ("use_disk",))
         calls = (("Write", {"file_path": str(reg), "content": "x"}),
                  ("Edit", {"file_path": str(reg), "old_string": "a", "new_string": "b"}),
-                 ("Bash", {"command": f"cp x.json {reg.as_posix()}"}),
-                 ("PowerShell", {"command": f"Set-Content -Path {reg} -Value x"}))
+                 ("Bash", {"command": f'cp x.json "{reg.as_posix()}"'}),
+                 ("PowerShell", {"command": f"Set-Content -Path '{reg}' -Value x"}))
         for tool, ti in calls:
             with self.subTest(tool=tool):
                 for rulebook in (self.r, disk):

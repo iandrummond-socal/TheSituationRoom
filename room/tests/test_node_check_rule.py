@@ -155,7 +155,10 @@ class NodeCheckRule(Frozen):
             outside.mkdir()
             for f in (ws / "real" / "x.js", outside / "x.js"):
                 f.write_text("1\n", encoding="utf-8")
-            made = subprocess.run(["cmd", "/c", "mklink", "/J", str(ws / "link"), str(outside)], capture_output=True)
-            self.assertEqual(made.returncode, 0, made.stderr)
+            if os.name == "nt":
+                made = subprocess.run(["cmd", "/c", "mklink", "/J", str(ws / "link"), str(outside)], capture_output=True)
+                self.assertEqual(made.returncode, 0, made.stderr)
+            else:
+                os.symlink(outside, ws / "link", target_is_directory=True)      # a junction has no POSIX form
             self.assertAllowed("node --check real/x.js", cwd=str(ws), workspace=str(ws))      # the positive control
             self.assertStillAsksVal("node --check link/x.js", cwd=str(ws), workspace=str(ws))

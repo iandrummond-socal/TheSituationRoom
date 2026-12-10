@@ -16,6 +16,11 @@ from room.tests.test_telegram import ARC, TOKEN, UID, FakeApi, update
 
 ROOMS = ["tsar", "kestrel"]
 ACCT = route.account("123456789", UID)
+# A drive path is not absolute on POSIX, so the fixture folders are spelled per platform.
+LOCAL = r"C:\scratch\local" if os.name == "nt" else os.path.realpath("/tmp/scratch/local")
+REGISTRY = r"C:\scratch\t\rooms.json" if os.name == "nt" else os.path.realpath("/tmp/scratch/t/rooms.json")
+ELSEWHERE = r"C:\elsewhere\machine\rooms.json" if os.name == "nt" else os.path.realpath("/tmp/elsewhere/machine/rooms.json")
+SPOOL = r"C:\x\spool" if os.name == "nt" else os.path.realpath("/tmp/x/spool")
 
 
 class Root(unittest.TestCase):
@@ -23,20 +28,20 @@ class Root(unittest.TestCase):
 
     def test_the_default_is_the_machine_folders_spool_whatever_the_registry_path_is(self):
         """P49-13: no fixed machine spool; the default is <machine folder>\\telegram, and registry.PATH never moves it."""
-        with mock.patch.dict("os.environ", {"LOCALAPPDATA": r"C:\scratch\local"}):
+        with mock.patch.dict("os.environ", {"LOCALAPPDATA": LOCAL}):
             os.environ.pop("TELEGRAM_ROOT", None)
             os.environ.pop("ROOM_REGISTRY", None)
-            with mock.patch.object(registry, "PATH", pathlib.Path(r"C:\elsewhere\machine\rooms.json")):
-                self.assertEqual(route.root(), pathlib.Path(r"C:\scratch\local\TSaR\machine\telegram"))
+            with mock.patch.object(registry, "PATH", pathlib.Path(ELSEWHERE)):
+                self.assertEqual(route.root(), pathlib.Path(LOCAL) / "TSaR" / "machine" / "telegram")
 
     def test_a_synthetic_registry_keeps_its_own_spool(self):
-        with mock.patch.dict("os.environ", {"ROOM_REGISTRY": r"C:\scratch\t\rooms.json"}):
+        with mock.patch.dict("os.environ", {"ROOM_REGISTRY": REGISTRY}):
             os.environ.pop("TELEGRAM_ROOT", None)
-            self.assertEqual(route.root(), pathlib.Path(r"C:\scratch\t\telegram"))
+            self.assertEqual(route.root(), pathlib.Path(REGISTRY).parent / "telegram")
 
     def test_the_telegram_root_override_wins(self):
-        with mock.patch.dict("os.environ", {"TELEGRAM_ROOT": r"C:\x\spool", "ROOM_REGISTRY": r"C:\scratch\t\rooms.json"}):
-            self.assertEqual(route.root(), pathlib.Path(r"C:\x\spool"))
+        with mock.patch.dict("os.environ", {"TELEGRAM_ROOT": SPOOL, "ROOM_REGISTRY": REGISTRY}):
+            self.assertEqual(route.root(), pathlib.Path(SPOOL))
 
 
 class QueueSnapshot(unittest.TestCase):

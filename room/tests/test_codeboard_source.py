@@ -1,5 +1,5 @@
 """Pinned source, against a temporary repository and database. Never the room's own repository state."""
-import _winapi
+
 import hashlib
 import json
 import os
@@ -281,7 +281,15 @@ class FenceRoots(RepoCase):
         self.assertNotIn(b"other/state", asked)
 
     def test_a_link_into_another_rooms_state_is_refused(self):
-        _winapi.CreateJunction(str(self.repo / "other" / "state"), str(self.repo / "alias"))
+        link = self.repo / "alias"
+        try:
+            import _winapi
+            _winapi.CreateJunction(str(self.repo / "other" / "state"), str(link))
+        except (ImportError, OSError):
+            try:
+                link.symlink_to(self.repo / "other" / "state", target_is_directory=True)   # the POSIX form of a junction
+            except OSError:
+                self.skipTest("this box makes neither junctions nor symlinks")
         self.register()
         codeboard_source.git.reset_mock()
         self.refused(self.source.load, self.view, ["README.md", "alias/notes.txt"])

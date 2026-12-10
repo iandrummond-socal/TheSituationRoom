@@ -12,10 +12,12 @@ from unittest import mock
 
 from room import peer
 
-FRAME = "c:\\projects\\sample\\tsar\\frame\\.venv\\scripts\\pythonw.exe"
+FRAME = ("c:\\projects\\sample\\tsar\\frame\\.venv\\scripts\\pythonw.exe" if os.name == "nt"
+         else "/tmp/projects/sample/tsar/frame/.venv/scripts/pythonw.exe")       # a backslash is no separator on POSIX
 WEBVIEW = "c:\\program files (x86)\\microsoft\\edgewebview\\application\\155\\msedgewebview2.exe"
 
 
+@unittest.skipUnless(os.name == "nt", "the process table and loopback table are read through Win32 (iphlpapi/kernel32)")
 class OwnerPid(unittest.TestCase):
     def test_a_live_loopback_connection_resolves_to_its_own_process_and_a_closed_one_to_nothing(self):
         server = socket.socket()
@@ -39,11 +41,14 @@ class FrameOwned(unittest.TestCase):
         return peer.frame_owned(pid, parents=lambda: parents, process=lambda p: info.get(p), image=image)
 
     def test_a_lookalike_frame_tree_elsewhere_is_refused_and_the_exact_path_matches_in_any_case_or_slash_form(self):
-        other = "c:\\other\\tree\\frame\\.venv\\scripts\\pythonw.exe"
+        other = ("c:\\other\\tree\\frame\\.venv\\scripts\\pythonw.exe" if os.name == "nt"
+                 else "/tmp/other/tree/frame/.venv/scripts/pythonw.exe")
         ok, why = self.check({300: 200, 200: 100}, {300: (WEBVIEW, 30), 200: (WEBVIEW, 20), 100: (other, 10)})
         self.assertFalse(ok)
         self.assertIn("not under the cockpit frame", why)
-        self.assertEqual(self.check({300: 100}, {300: (WEBVIEW, 30), 100: (FRAME.upper().replace("\\", "/"), 10)})[0], True)
+        # Another case and slash form is the same file only where the filesystem folds case (Windows).
+        respelled = FRAME.upper().replace("\\", "/") if os.name == "nt" else FRAME.replace("\\", "/")
+        self.assertEqual(self.check({300: 100}, {300: (WEBVIEW, 30), 100: (respelled, 10)})[0], True)
 
     def test_a_frame_the_machine_config_cannot_name_fails_closed(self):
         ok, why = self.check({300: 100}, {300: (WEBVIEW, 30), 100: (FRAME, 10)}, image=lambda: None)

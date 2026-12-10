@@ -251,7 +251,7 @@ class RoomRoutes(unittest.TestCase):
     def test_configure_only_this_room_and_echoes_live_identity(self, configure, identity):
         tmp = tempfile.TemporaryDirectory()          # the preflight needs the folder to exist; an export carries no canon\foundation
         self.addCleanup(tmp.cleanup)
-        foundation = pathlib.Path(tmp.name) / "foundation"
+        foundation = pathlib.Path(os.path.realpath(tmp.name)) / "foundation"       # the route resolves what it is given
         foundation.mkdir()
         body = {"id": "tsar", "display_name": "New name", "theme_color": "#aabbcc", "canon_foundation": str(foundation)}
         code, out = self.request("/api/rooms/configure", body)
@@ -270,7 +270,7 @@ class RoomRoutes(unittest.TestCase):
 
     def test_configured_foundation_reaches_own_arc_without_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
+            root = pathlib.Path(os.path.realpath(tmp))       # the route resolves what it is given
             foundation = root / "foundation"
             foundation.mkdir()
             (root / "rooms.json").write_text(json.dumps({"version": 1, "rooms": {"tsar": dict(HISTORIC_TSAR)}}),

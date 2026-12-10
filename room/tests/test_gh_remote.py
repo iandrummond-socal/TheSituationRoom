@@ -3,6 +3,7 @@
     python -m unittest room.tests.test_gh_remote
 """
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -394,12 +395,15 @@ class CurrentWhich(unittest.TestCase):
         self.root = tempfile.TemporaryDirectory()
         self.addCleanup(self.root.cleanup)
 
+    GH = "gh.exe" if os.name == "nt" else "gh"      # which() appends .exe only on Windows
+
     def folder(self, name, with_gh):
         path = os.path.join(self.root.name, name)
         os.mkdir(path)
         if with_gh:
-            with open(os.path.join(path, "gh.exe"), "wb"):
-                pass
+            exe = os.path.join(path, self.GH)
+            pathlib.Path(exe).touch()
+            os.chmod(exe, 0o755)                    # and checks the execute bit only on POSIX
         return path
 
     def found(self, process_dir, registry_dirs):
@@ -408,7 +412,7 @@ class CurrentWhich(unittest.TestCase):
 
     def test_a_gh_added_after_start_is_found_and_the_child_runs_its_absolute_path(self):
         process, late = self.folder("process", False), self.folder("late", True)
-        planted = os.path.join(late, "gh.exe")
+        planted = os.path.join(late, self.GH)
         self.assertEqual(os.path.normcase(self.found(process, [late])), os.path.normcase(planted))
         stub = Stub(done("octo\n"))
         with mock.patch.dict(os.environ, {"PATH": process}), mock.patch.object(gh_remote, "_registry_path", return_value=[late]):
@@ -429,8 +433,8 @@ class CurrentWhich(unittest.TestCase):
 
     def test_the_process_path_wins_over_a_different_gh_on_the_registry_path(self):
         process, late = self.folder("process", True), self.folder("late", True)
-        self.assertEqual(os.path.normcase(self.found(process, [late])), os.path.normcase(os.path.join(process, "gh.exe")))
-        self.assertEqual(os.path.normcase(self.found(process, [])), os.path.normcase(os.path.join(process, "gh.exe")))
+        self.assertEqual(os.path.normcase(self.found(process, [late])), os.path.normcase(os.path.join(process, self.GH)))
+        self.assertEqual(os.path.normcase(self.found(process, [])), os.path.normcase(os.path.join(process, self.GH)))
 
     def test_a_relative_answer_from_which_is_made_absolute(self):
         with mock.patch.object(gh_remote.shutil, "which", return_value=os.path.join("rel", "gh.exe")):

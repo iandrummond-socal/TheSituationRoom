@@ -1,5 +1,5 @@
 """Targets and working snapshots, against a temporary repository and database."""
-import _winapi
+import os
 import unittest
 import unittest.mock
 
@@ -100,11 +100,20 @@ class Snapshots(RepoCase):
         outside = self.dir / "outside"
         outside.mkdir()
         (outside / "far.txt").write_text("far", encoding="utf-8")
-        _winapi.CreateJunction(str(outside), str(self.repo / "link"))
-        self.addCleanup(lambda: (self.repo / "link").rmdir())
+        link = self.repo / "link"
+        try:
+            import _winapi
+            _winapi.CreateJunction(str(outside), str(link))
+        except (ImportError, OSError):
+            try:
+                link.symlink_to(outside, target_is_directory=True)   # the POSIX form of a junction
+            except OSError:
+                self.skipTest("this box makes neither junctions nor symlinks")
+        self.addCleanup(lambda: link.unlink() if link.is_symlink() else link.rmdir())
         self.assertEqual(self.snapshot(includeUntracked=["README.md"])["error"], "invalid")
         self.assertEqual(self.snapshot(includeUntracked=[".env"])["error"], "forbidden")
-        self.assertEqual(self.snapshot(includeUntracked=["link/far.txt"])["error"], "forbidden")
+        # git follows a junction and lists what is under it; a POSIX symlink is itself the untracked entry
+        self.assertEqual(self.snapshot(includeUntracked=["link/far.txt" if os.name == "nt" else "link"])["error"], "forbidden")
         self.assertEqual(self.snapshot(worktree="nowhere")["error"], "not_found")
 
 

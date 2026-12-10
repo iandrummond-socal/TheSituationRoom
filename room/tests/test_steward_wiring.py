@@ -5,6 +5,7 @@ the Steward room's five tools, admission first, with the link client mocked.
 """
 import http.client
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -770,10 +771,12 @@ class Tools(unittest.TestCase):
     def census_rows(self, *ids, **over):
         return [dict({"id": i, "state": "up", "linked": True, "boot_id": self.BOOT, "code_ref": self.REF}, **over) for i in ids]
 
+    ROOMS = "C:\\rooms" if os.name == "nt" else os.path.realpath("/tmp/rooms")      # a drive path is not absolute on POSIX
+
     def roots_answer(self, room, receipt, **over):
-        home = f"C:\\rooms\\{room}"
-        roots = dict({"room_id": room, "boot_id": self.BOOT, "code_ref": self.REF, "home": home, "chairs": home + "\\chairs",
-                      "state": home + "\\state"}, **over)
+        home = os.path.join(self.ROOMS, room)
+        roots = dict({"room_id": room, "boot_id": self.BOOT, "code_ref": self.REF, "home": home,
+                      "chairs": os.path.join(home, "chairs"), "state": os.path.join(home, "state")}, **over)
         return 200, {"receipt": {"id": receipt, "logged": True}, "data": {"roots": roots}}, receipt
 
     def census(self, entries, rows, call):
@@ -789,14 +792,14 @@ class Tools(unittest.TestCase):
             return self.use("rooms", census=True), asked
 
     def test_census_counts_n_of_m_from_each_up_linked_rooms_own_state_read(self):
-        entries = {n: {"id": n, "room_home": f"C:\\rooms\\{n}"} for n in ("alpha", "beta", "gamma")}
+        entries = {n: {"id": n, "room_home": os.path.join(self.ROOMS, n)} for n in ("alpha", "beta", "gamma")}
         out, asked = self.census(entries, self.census_rows("alpha", "beta", "gamma"), lambda room, rid: self.roots_answer(room, rid))
         self.assertEqual((out["census"]["total"], out["census"]["match"], out["census"]["unknown"]), (3, 3, 0))
         self.assertEqual(sorted(asked), [("alpha", "state", None), ("beta", "state", None), ("gamma", "state", None)])
-        self.assertNotIn("C:\\rooms", json.dumps(out["census"]))              # a verdict never echoes a path
+        self.assertNotIn(self.ROOMS, json.dumps(out["census"]))              # a verdict never echoes a path
 
     def test_a_failed_refused_unverified_or_unasked_room_is_unknown_and_still_counted(self):
-        entries = {n: {"id": n, "room_home": f"C:\\rooms\\{n}"} for n in ("alpha", "beta", "gamma", "delta", "epsilon")}
+        entries = {n: {"id": n, "room_home": os.path.join(self.ROOMS, n)} for n in ("alpha", "beta", "gamma", "delta", "epsilon")}
         rows = (self.census_rows("alpha") + self.census_rows("beta") + self.census_rows("gamma") + self.census_rows("delta")
                 + self.census_rows("epsilon", state="stopped"))
 
@@ -816,7 +819,7 @@ class Tools(unittest.TestCase):
                          {"alpha": "MATCH", "beta": "UNKNOWN", "gamma": "UNKNOWN", "delta": "UNKNOWN", "epsilon": "UNKNOWN"})
 
     def test_census_asks_only_registered_rooms_and_takes_no_room_argument(self):
-        entries = {"alpha": {"id": "alpha", "room_home": "C:\\rooms\\alpha"}}
+        entries = {"alpha": {"id": "alpha", "room_home": os.path.join(self.ROOMS, "alpha")}}
         out, asked = self.census(entries, self.census_rows("alpha", "ghost"), lambda room, rid: self.roots_answer(room, rid))
         self.assertEqual([room for room, _, _ in asked], ["alpha"])
         self.assertEqual(out["census"]["total"], 1)

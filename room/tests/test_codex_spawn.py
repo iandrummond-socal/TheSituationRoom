@@ -30,8 +30,9 @@ class Base(unittest.TestCase):
         self.cdir.mkdir(parents=True)
         binary = self.tmp / "bin"
         binary.mkdir()
-        self.py = binary / "python.exe"
+        self.py = binary / ("python.exe" if os.name == "nt" else "python")       # which() appends .exe only on Windows
         self.py.write_bytes(b"MZ synthetic")
+        self.py.chmod(0o755)                                                # which() checks the execute bit on POSIX
         self.user = self.tmp / "user"
         (self.user / ".codex").mkdir(parents=True)
         # the daemon's own environment: its ROOM_* identity must never reach the pane

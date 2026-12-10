@@ -17,7 +17,9 @@ from zoneinfo import ZoneInfo
 
 from room import config, machine_config, set_zone
 
-SEEDED = {"universal_root": "C:\\u", "universal_docs": ["House_Rules.md"], "product_root": "C:\\p", "gh_account": "acme"}
+# A drive path is not absolute on POSIX, and the strict reader refuses a relative root.
+U, P = ("C:\\u", "C:\\p") if os.name == "nt" else (os.path.realpath("/tmp/u"), os.path.realpath("/tmp/p"))
+SEEDED = {"universal_root": U, "universal_docs": ["House_Rules.md"], "product_root": P, "gh_account": "acme"}
 
 
 class SetZone(unittest.TestCase):

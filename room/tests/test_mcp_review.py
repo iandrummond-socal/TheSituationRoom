@@ -4,11 +4,17 @@
 """
 import unittest
 
-from room import mcp
+from room import config, mcp
 from room.tests.test_mcp import Base
 
 
 class Review(Base):
+    def setUp(self):
+        super().setUp()
+        saved = config.BRIDGE_ENABLED
+        config.BRIDGE_ENABLED = True      # these tests are about the answer, not the relay: the bridge's default is the machine's
+        self.addCleanup(setattr, config, "BRIDGE_ENABLED", saved)
+
     def refused(self, name, args, chair="c1", word=""):
         r = self.call(name, args, chair=chair)
         self.assertTrue(r["isError"], (name, args))

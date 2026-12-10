@@ -18,6 +18,11 @@ from room.tests.test_seatreg import Base
 ROOT = resolve.real(str(pathlib.Path(tempfile.gettempdir()) / "wt_oc279" / "one"))
 
 
+def setUpModule():
+    if sys.platform != "win32":
+        raise unittest.SkipTest("chrome_sweep reads Windows command lines and the process table")
+
+
 def row(pid, cmd, ppid=1, created=100):
     return {"pid": pid, "ppid": ppid, "cmd": cmd, "created": created}
 

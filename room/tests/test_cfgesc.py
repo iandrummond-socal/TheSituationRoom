@@ -25,7 +25,7 @@ LIVE_NAMES = ("rules.toml", "rules.py", "room.toml", "config.py", "models.py")
 class ConfigVerdicts(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = pathlib.Path(self._tmp.name)
+        self.tmp = pathlib.Path(os.path.realpath(self._tmp.name))       # /var is a link on macOS
         self.ws = self.tmp / "work"
         self.ws.mkdir()
         self.roles = {"eng": ("ENG",), "desk": ("ENG", "DESK"), "oc": ("OC",), "both": ("OC", "DESK")}
@@ -62,7 +62,7 @@ class ConfigVerdicts(unittest.TestCase):
                          ("mcp__files__write", {"file_path": str(self.ws / "CLAUDE.md"), "content": "x"})):
             with self.subTest(tool=tool, ti=ti):
                 self.assertPlainAsk(self.ev(tool, **ti))
-        self.assertIn(resolve.real(str(self.ws / "CLAUDE.md")), self.ev("Write", file_path=str(self.ws / "CLAUDE.md"))["why"].lower())
+        self.assertIn(resolve.real(str(self.ws / "CLAUDE.md")).lower(), self.ev("Write", file_path=str(self.ws / "CLAUDE.md"))["why"].lower())
 
     def test_config_edits_ask_ordinary_chairs_and_deny_oc_fixtures_without_configs(self):
         for chair in ("eng", "desk", "oc", "both", None):
@@ -150,7 +150,7 @@ class ConfigVerdicts(unittest.TestCase):
         self.assertPlainAsk(self.ev("Bash", command="echo x > $D/_scratch/eng/CLAUDE.md"))       # through an expansion
         mixed = self.ev("Bash", command=f"sha256sum {(own / 'CLAUDE.md').as_posix()} {(config.PROJECT_DIR / 'CLAUDE.md').as_posix()}")
         self.assertPlainAsk(mixed)
-        self.assertIn(resolve.real(str(config.PROJECT_DIR / "CLAUDE.md")), mixed["why"].lower())
+        self.assertIn(resolve.real(str(config.PROJECT_DIR / "CLAUDE.md")).lower(), mixed["why"].lower())
         # a chair whose workspace sits in its own scratch: the instruction files there and above it are live for it
         ws = own / "sub"
         for path in (ws / "CLAUDE.md", own / "AGENTS.md"):
@@ -165,8 +165,11 @@ class ConfigVerdicts(unittest.TestCase):
         (proj / "_scratch" / "other").mkdir(parents=True)
         live = proj / "elsewhere" / "CLAUDE.md"
         live.write_text("live\n", encoding="utf-8")
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(proj / "_scratch" / "eng"), str(proj / "elsewhere")],
-                       check=True, capture_output=True)
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(proj / "_scratch" / "eng"), str(proj / "elsewhere")],
+                           check=True, capture_output=True)
+        else:
+            (proj / "_scratch" / "eng").symlink_to(proj / "elsewhere", target_is_directory=True)   # the POSIX form of a junction
         os.link(live, proj / "_scratch" / "other" / "CLAUDE.md")
         with mock.patch.object(config, "PROJECT_DIR", proj):
             self.assertPlainAsk(self.ev("Write", file_path=str(proj / "_scratch" / "eng" / "CLAUDE.md"), content="x"))

@@ -21,6 +21,7 @@ from room.tests import test_slice3 as s3
 from room.tests.test_slice3 import ARC, FakeTime
 
 SEAT_TREE = 'C:\\\\seat\\\\tree' if sys.platform == 'win32' else '/tmp/seat/tree'   # a chair's tree, in this platform's spelling
+REPO_TREE = r'C:\repo\tree' if sys.platform == 'win32' else '/tmp/repo/tree'        # a repo chair's tree, same
 
 SIX = f'''
 [bridge]
@@ -108,7 +109,7 @@ roles = ["ENG"]
 [chairs.canary]
 vendor = "claude"
 walk = false
-'''
+'''.replace(r"C:\repo\tree", REPO_TREE)
 
 
 class Frozen(unittest.TestCase):
@@ -184,7 +185,7 @@ class Parse(unittest.TestCase):
         self.assertEqual(cfg.vendor_chairs("codex"), ("t2", "rev", "cxeng"))
         self.assertTrue(cfg.bridge_enabled)
         for chair in ("lead", "eng1", "eng2", "cxeng"):
-            self.assertEqual(cfg.chairs[chair].workspace, os.path.normpath(r"C:\repo\tree"))
+            self.assertEqual(cfg.chairs[chair].workspace, os.path.normpath(REPO_TREE))
         # No chair names its own window, so every Claude chair takes the 950k default. Only the OC chair has Remote
         # Control (oc#18, owner room:5324).
         self.assertEqual({k: c.autocompact for k, c in cfg.chairs.items() if c.autocompact}, {})
@@ -351,13 +352,16 @@ class Boot(unittest.TestCase):
     def setUp(self):
         self._was = roomconfig.current()
         self._bridge = config.BRIDGE_ENABLED
+        self._relay = config.RELAY_ROOT
         self._env = os.environ.pop("ROOM_BRIDGE", None)
         self._tmp = tempfile.TemporaryDirectory()
         self.path = pathlib.Path(self._tmp.name) / "room.toml"
+        config.RELAY_ROOT = pathlib.Path(self._tmp.name) / "relay"    # a bridge that is on needs a relay tree (P49-13)
 
     def tearDown(self):
         roomconfig.freeze(self._was)
         config.BRIDGE_ENABLED = self._bridge
+        config.RELAY_ROOT = self._relay
         os.environ.pop("ROOM_BRIDGE", None)
         if self._env is not None:
             os.environ["ROOM_BRIDGE"] = self._env
@@ -500,12 +504,13 @@ class Escalation(Frozen, s3.LadderRig):
 class ReviewSeats(Frozen):
     """REV and QC write only their own workspace (cxc `_34` §3): out of it is DENIED, never escalated, and since oc#267
     that holds under C:\\projects too (the `own_tree` key), where every other chair now writes freely."""
-    PROJECT_FILE = "C:/projects/sample/zzz_not_a_real_tree/product.py"
+    PROJECTS = "C:/projects" if os.name == "nt" else "/tmp/projects"
+    PROJECT_FILE = PROJECTS + "/sample/zzz_not_a_real_tree/product.py"
 
     def setUp(self):
         super().setUp()
         # C:/projects is free only where the machine names it as the projects root (P49-21); a distro box names none.
-        projects = patch.object(resolve, "PROJECTS_ROOT", "C:/projects")
+        projects = patch.object(resolve, "PROJECTS_ROOT", self.PROJECTS)
         projects.start()
         self.addCleanup(projects.stop)
         self._tmp = tempfile.TemporaryDirectory()
@@ -631,9 +636,11 @@ class Trees(Frozen):
         workspace = [arg.value for arg in kw.keywords if arg.arg == "workspace_of"]
         self.assertEqual([ast.unparse(value) for value in workspace], ["seating.workspace"])
         self.assertIn("claude_kw = claude_kw_of(roomconfig.current)", src)
-        # Wake C: a seat's adapter class is claude_adapter's choice (pane or stream); both get the same claude_kw.
-        self.assertIn("seating.adapters = adapter.build(cfg.vendor_chairs(\"claude\"), fleet, make=claude_adapter, **claude_kw)", src)
-        self.assertIn("claude_adapter(chair, **claude_kw)", src)
+        # Wake C: a seat's adapter class is seat_adapter's choice (pane or stream); boot, live and wake all get the
+        # same claude_kw. The vendor list beside it is data, so the pin holds the kwargs, not one vendor set.
+        self.assertRegex(src, r'seating\.adapters = adapter\.build\([^\n]*vendor_chairs\("claude"\)[^\n]*\n\s*make=seat_adapter, \*\*claude_kw\)')
+        self.assertIn("seat_adapter(chair, **claude_kw)", src)
+        self.assertIn("seat_adapter(chair, cfg_of=view, **claude_kw_of(view))", src)
         self.assertIn("adapter.ClaudeAdapter(chair, **kw)", src)
 
     def test_d1_a_chair_with_no_configured_tree_spawns_in_its_recorded_one(self):

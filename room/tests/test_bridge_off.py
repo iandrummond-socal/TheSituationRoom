@@ -8,6 +8,8 @@ import pathlib
 import tempfile
 import unittest
 
+from unittest import mock
+
 from room import bridge, config, db, mcp, relay, writes
 from room.tests import ny_clock
 from room.desk import build_desk, import_relay
@@ -58,6 +60,9 @@ class Base(unittest.TestCase):
         self.chairs = mcp.Chairs(tmp / "chair_tokens.json")
         self.chairs.mint("c1")
         self.room = mcp.Room(self.store, self.log, ARC, chairs=self.chairs, relay_root=self.root)
+        patcher = mock.patch.object(relay.arcid, "load", lambda: [])      # no stored projects from this machine's identity.json
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.before = manifest(self.root)
 
     def tearDown(self):

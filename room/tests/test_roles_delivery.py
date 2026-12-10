@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from room import batches, bridge, db, mcp, roomconfig
+from room import config as room_config
 from room.roomconfig import Chair, RoomConfig
 from room.store import Store
 
@@ -37,6 +38,9 @@ class Roles(unittest.TestCase):
         self.room = mcp.Room(self.store, self.log, ARC, chairs=self.chairs)
         was = roomconfig.freeze(config(cc1=("ENG", "DESK"), cc2=("ENG",), occ=("QC",)))
         self.addCleanup(roomconfig.freeze, was)
+        saved = room_config.BRIDGE_ENABLED
+        room_config.BRIDGE_ENABLED = True      # role mail to a relay seat is what these tests are about; the bridge's default is the machine's
+        self.addCleanup(setattr, room_config, "BRIDGE_ENABLED", saved)
 
     def mail(self, to, kind="say", frm="oc", body="x"):
         return db.record(self.log, self.store, frm=frm, to=to, kind=kind, arc=ARC, body=body)

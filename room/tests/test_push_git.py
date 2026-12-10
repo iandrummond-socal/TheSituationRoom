@@ -14,6 +14,10 @@ from pushbroker import git, ipc, policy
 
 
 OID = "a" * 40
+# The broker only requires absolute installed paths, and these tests inject their own runner, so the
+# executable is a fixture: spell it per platform instead of assuming a Windows install.
+GIT = "C:/Git/git.exe" if os.name == "nt" else "/usr/bin/git"
+SSH = "C:/Git/ssh.exe" if os.name == "nt" else "/usr/bin/ssh"
 
 
 class WinError(Exception):
@@ -159,7 +163,7 @@ class Bundle(unittest.TestCase):
             if "ls-remote" in argv:
                 return "c" * 40 + "\trefs/heads/main\n"
             return ""
-        engine = git.Engine(root, "C:/Git/git.exe", "C:/Git/ssh.exe", root / "hosts", {"account": root / "key"}, run=runner)
+        engine = git.Engine(root, GIT, SSH, root / "hosts", {"account": root / "key"}, run=runner)
         repo = policy.Destination("room", "owner", "repo", "account", root, (1, 2))
         return engine, repo, calls
 
@@ -212,7 +216,7 @@ class Bundle(unittest.TestCase):
                     if failure in argv:
                         raise git.CommandFailed(128, "untrusted output withheld")
                     return "commit\n" if "cat-file" in argv else ""
-                engine = git.Engine(root, "C:/Git/git.exe", "C:/Git/ssh.exe", root / "hosts", {}, run=runner)
+                engine = git.Engine(root, GIT, SSH, root / "hosts", {}, run=runner)
                 with self.assertRaises(policy.Refused):
                     engine.stage(captured, OID, "attempt", engine.now() + 300)
                 self.assertFalse(any("fetch" in c or "push" in c for c in calls))
@@ -242,7 +246,7 @@ class Bundle(unittest.TestCase):
             return ""
         with tempfile.TemporaryDirectory() as tmp:
             stage = pathlib.Path(tmp)
-            engine = git.Engine(stage, "C:/Git/git.exe", "C:/Git/ssh.exe", stage / "known_hosts", {"account": stage / "key"}, run=run)
+            engine = git.Engine(stage, GIT, SSH, stage / "known_hosts", {"account": stage / "key"}, run=run)
             repo = policy.Destination("room", "owner", "repo", "account", stage, (1, 2))
             checked = []
             engine.push(repo, OID, stage, lambda: checked.append(True), lambda: None)
@@ -276,7 +280,7 @@ class Leased(unittest.TestCase):
                     raise push
                 return push
             return ""
-        engine = git.Engine(root, "C:/Git/git.exe", "C:/Git/ssh.exe", root / "hosts", {"account": root / "key"}, run=runner)
+        engine = git.Engine(root, GIT, SSH, root / "hosts", {"account": root / "key"}, run=runner)
         repo = policy.Destination("room", "owner", "repo", "account", root, (1, 2))
         return engine, repo, calls
 
@@ -416,7 +420,7 @@ class MainOnEmptyRemote(unittest.TestCase):
             if "push" in argv:
                 return "*\t" + OID + ":refs/heads/main\t[new branch]\n"
             return ""
-        engine = git.Engine(root, "C:/Git/git.exe", "C:/Git/ssh.exe", root / "hosts", {"account": root / "key"}, run=runner)
+        engine = git.Engine(root, GIT, SSH, root / "hosts", {"account": root / "key"}, run=runner)
         return engine, policy.Destination("room", "owner", "repo", "account", root, (1, 2)), calls
 
     def push(self, engine, repo, sent):
@@ -461,7 +465,7 @@ class Stages(unittest.TestCase):
         self.root.mkdir()
         self.outside.mkdir()
         (self.outside / "keep").write_bytes(b"keep")
-        self.engine = git.Engine(self.root, "C:/Git/git.exe", "C:/Git/ssh.exe", self.root / "hosts", {})
+        self.engine = git.Engine(self.root, GIT, SSH, self.root / "hosts", {})
 
     def stage(self, name):
         pack = self.root / name / "repo.git" / "objects" / "pack"

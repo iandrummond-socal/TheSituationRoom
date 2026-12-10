@@ -632,6 +632,7 @@ class RouterHook(unittest.TestCase):
 
 
 class ModuleEntry(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "the frame gate identifies a WebView2 process (room/peer.py)")
     def test_the_real_frame_gate_runs_under_python_dash_m_and_refuses_a_plain_client(self):
         """The task launches `python -m room.switchboard`: its machine routes must run the real frame gate (room/peer.py), which refuses
         this test's own process, with or without the page's Origin. (A passing proof needs a live frame: REV's live gate.)"""

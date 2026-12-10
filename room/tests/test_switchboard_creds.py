@@ -2,6 +2,7 @@
 import importlib
 import io
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -604,6 +605,7 @@ class OperatorCli(unittest.TestCase):
         self.assertIn("already has", err)
 
 
+@unittest.skipUnless(os.name == "nt", "the machine-route gate identifies a WebView2 frame process (room/peer.py)")
 class RoutesWithTheRealStore(unittest.TestCase):
     """The default store and the real frame gate drive the router: a machine route no longer takes a token."""
 

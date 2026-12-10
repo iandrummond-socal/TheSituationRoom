@@ -122,7 +122,7 @@ class DaemonLaunch(unittest.TestCase):
 
         ns = dict(role_table=roles, roomconfig=roomconfig, dataclasses=dataclasses,
                   seating=types.SimpleNamespace(vendor_status=lambda sid: None, workspace=lambda chair: "C:/fixture"),
-                  claude_adapter=make, codex_event=object())
+                  claude_adapter=make, seat_adapter=make, codex_event=object())
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), ns)
         table = {key: dict(row, behaviors=tuple(f for f in row["behaviors"] if f != "commits"))
                  for key, row in roles.ROLE_TABLE.items()}

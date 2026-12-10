@@ -1,19 +1,21 @@
 """G79 roots consumer, Phase A (room/roots_census.py): a verdict for every registered room, MATCH only on exact agreement, N of M counted."""
+import os
 import unittest
 from unittest import mock
 
 from room import roots_census as rc
 
 BOOT, REF = "22dbbbf1c80c", "a" * 40
+ROOMS = "C:\\rooms" if os.name == "nt" else os.path.realpath("/tmp/rooms")
 
 
 def entry(room_id):
-    return {"id": room_id, "room_home": f"C:\\rooms\\{room_id}"}
+    return {"id": room_id, "room_home": os.path.join(ROOMS, room_id)}
 
 
 def roots(name, **over):
-    home = f"C:\\rooms\\{name}"
-    return dict({"room_id": name, "boot_id": BOOT, "code_ref": REF, "home": home, "chairs": home + "\\chairs", "state": home + "\\state"}, **over)
+    home = os.path.join(ROOMS, name)
+    return dict({"room_id": name, "boot_id": BOOT, "code_ref": REF, "home": home, "chairs": os.path.join(home, "chairs"), "state": os.path.join(home, "state")}, **over)
 
 
 def row(room_id, **over):

@@ -2,6 +2,7 @@
 import pathlib
 import json
 import contextlib
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -20,6 +21,9 @@ from tools import push_broker_admin as admin
 
 OID = "a" * 40
 A, B = "C:\\work\\alpha", "C:\\work\\beta"
+# git.Engine insists on absolute installed paths: a drive path is absolute only on Windows.
+GIT_EXE = "C:/Git/git.exe" if os.name == "nt" else os.path.realpath("/tmp/git/git.exe")
+SSH_EXE = "C:/Git/ssh.exe" if os.name == "nt" else os.path.realpath("/tmp/git/ssh.exe")
 PENDING = "^approval pending; resubmit after the tap$"
 
 
@@ -525,7 +529,7 @@ class Dispatch(Fixture):
                 attempt = self.db.begin("r1", self.body(), {})
                 self.db.pin(attempt, "g", grants.Scope("r1", "acme-org", "repo", "acct1", A, (1, 11)), "d")
                 self.db.dispatched(attempt)
-                engine = git.Engine(self.root, "C:/Fake/git.exe", "C:/Fake/ssh.exe", self.root / "hosts",
+                engine = git.Engine(self.root, GIT_EXE, SSH_EXE, self.root / "hosts",
                                     {"acct1": self.root / "unused"}, now=lambda: self.clock[0])
                 broker = service.Broker(self.db, self.grants, engine, capture=self.capture)
                 output = OID + "\trefs/heads/main\n" if observed else ""
@@ -589,7 +593,7 @@ class StagePrune(Fixture):
 
     def setUp(self):
         super().setUp()
-        self.real = git.Engine(self.root, "C:/Git/git.exe", "C:/Git/ssh.exe", self.root / "hosts", {})
+        self.real = git.Engine(self.root, GIT_EXE, SSH_EXE, self.root / "hosts", {})
         self.engine.stages.side_effect = self.real.stages
         self.engine.prune.side_effect = self.real.prune
         self.warn = Mock()

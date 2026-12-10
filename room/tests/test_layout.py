@@ -1,6 +1,7 @@
 """room/layout.py over a FAKE OS: no window is opened or moved here. The real placement was measured on the box
 (`from_cc2_to_oc_132.md` and the probe after it); these hold the logic to it."""
 import json
+import os
 import pathlib
 import re
 import tempfile
@@ -392,6 +393,7 @@ class Routes(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
 
+    @unittest.skipUnless(os.name == "nt", "the display layer (layout.Win) is Win32 user32/shcore")
     def test_restore_resumes_through_the_occupancy_into_the_saved_window(self):
         """W1 wiring: handles come from the occupancy (lane T only), and a dead chair comes back through the
         occupancy's own resume, into its saved WT window. The stub handle answers no pipe, so nothing is placed."""
@@ -427,6 +429,7 @@ class Routes(unittest.TestCase):
     def events(self):
         return [e for e in self.log.since(0) if (e["meta"] or {}).get("event") == "layout"]
 
+    @unittest.skipUnless(os.name == "nt", "the display layer (layout.Win) is Win32 user32/shcore")
     def test_save_list_and_the_refusals(self):
         code, lay = self.call("/api/layout/save", {"name": "walk"})
         self.assertEqual(code, 200)

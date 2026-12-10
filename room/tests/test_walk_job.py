@@ -35,6 +35,7 @@ def until(pred, s):
     return pred()
 
 
+@unittest.skipUnless(os.name == "nt", "reads the walk's Chrome from the Windows process table (Win32_Process), as test_chrome_sweep does")
 @unittest.skipUnless(NODE, "node is not on PATH")
 class Containment(unittest.TestCase):
     def setUp(self):

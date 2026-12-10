@@ -3,6 +3,7 @@ anchor keys them by logical name across a root change, and flag-off stays the le
 
 import hashlib
 import json
+import os
 import pathlib
 import tempfile
 import types
@@ -31,7 +32,7 @@ class Base(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.addCleanup(mock.patch.stopall)
-        self.root = pathlib.Path(tmp.name)
+        self.root = pathlib.Path(os.path.realpath(tmp.name))       # /var is a link on macOS
         self.uni, self.fnd, self.manifests, self.copy = (self.root / n for n in ("universal", "foundation", "manifests", "copy"))
         for folder in (self.uni, self.fnd, self.manifests):
             folder.mkdir()

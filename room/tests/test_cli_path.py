@@ -31,8 +31,10 @@ class Find(unittest.TestCase):
 
     def exe(self, folder, name):
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_bytes(b"")
-        return str(folder / name)
+        path = folder / (name + (".exe" if os.name == "nt" else ""))       # which() appends .exe only on Windows
+        path.write_bytes(b"")
+        path.chmod(0o755)                                                  # and checks the execute bit only on POSIX
+        return str(path)
 
     def find(self, name, registry=()):
         with mock.patch.dict(os.environ, {"PATH": str(self.process), "LOCALAPPDATA": str(self.localapp)}), \
@@ -43,40 +45,40 @@ class Find(unittest.TestCase):
         self.assertEqual(os.path.normcase(got), os.path.normcase(want))
 
     def test_claude_in_the_installers_folder_is_found_when_no_path_has_it(self):
-        want = self.exe(self.home / ".local" / "bin", "claude.exe")
+        want = self.exe(self.home / ".local" / "bin", "claude")
         self.same(self.find("claude"), want)
 
     def test_the_process_path_wins_over_the_installers_folder(self):
-        self.exe(self.home / ".local" / "bin", "claude.exe")
-        want = self.exe(self.process, "claude.exe")
+        self.exe(self.home / ".local" / "bin", "claude")
+        want = self.exe(self.process, "claude")
         self.same(self.find("claude"), want)
 
     def test_a_claude_added_to_the_registry_path_after_start_is_found(self):
-        late = self.root.name + "\\late"
-        want = self.exe(pathlib.Path(late), "claude.exe")
-        self.exe(self.home / ".local" / "bin", "claude.exe")
+        late = os.path.join(self.root.name, "late")
+        want = self.exe(pathlib.Path(late), "claude")
+        self.exe(self.home / ".local" / "bin", "claude")
         self.same(self.find("claude", registry=[late]), want)
 
     def test_no_claude_anywhere_is_none(self):
         self.assertIsNone(self.find("claude"))
 
     def test_the_installers_folder_is_claudes_alone(self):
-        self.exe(self.home / ".local" / "bin", "codex.exe")
+        self.exe(self.home / ".local" / "bin", "codex")
         self.assertIsNone(self.find("codex"))
 
     def test_a_preview_install_is_the_claude_found_even_when_the_path_has_another(self):
-        self.exe(self.process, "claude.exe")
+        self.exe(self.process, "claude")
         want = self.preview(whole=True)
         self.same(self.find("claude"), want)
 
     def test_a_preview_folder_that_is_not_whole_is_none_and_never_the_path_claude(self):
-        self.exe(self.process, "claude.exe")
-        self.exe(self.home / ".local" / "bin", "claude.exe")
+        self.exe(self.process, "claude")
+        self.exe(self.home / ".local" / "bin", "claude")
         self.preview(whole=False)
         self.assertIsNone(self.find("claude"))
 
     def test_with_no_preview_folder_the_normal_lookup_stands(self):
-        want = self.exe(self.process, "claude.exe")
+        want = self.exe(self.process, "claude")
         self.same(self.find("claude"), want)
         self.assertFalse((self.localapp / "TSaR" / "vendors").exists())
 

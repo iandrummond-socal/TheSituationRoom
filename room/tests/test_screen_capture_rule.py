@@ -179,7 +179,7 @@ class ScreenCapture(unittest.TestCase):
                 try:
                     self.assertRefused(self.judge(shot(top / "s-now" / "scratchpad" / "desk.png")))
                 finally:
-                    os.rmdir(link)                  # drop the link itself, never what it points at
+                    os.rmdir(link) if os.name == "nt" else os.unlink(link)   # a junction goes by rmdir; a POSIX symlink by unlink
 
     # ---- the text ----------------------------------------------------------------------------------------------------
     def test_a_changed_or_extended_script_is_refused(self):
