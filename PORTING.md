@@ -524,9 +524,8 @@ Ordered by what a person would hit first:
 1. **The rest of first run.** `room/firstrun.py` does all of it on a bare machine: the profile
    (room.init), the interpreter file, the canon forwarder, the canon flag, the switchboard
    (as a launchd login agent), the product's own room trigger, and both vendor entries —
-   verified by a fresh clone booting and serving. The shell offers it (startup dialog and a
-   tray item) when no profile exists and no cockpit answers. Still missing: an in-app
-   first-run form, so the Terminal is not the only surface.
+   verified by a fresh clone booting and serving. The shell offers it as an in-app form at
+   startup (and a dialog from the tray) when no profile exists and no cockpit answers.
 2. **Vendor seats end to end.** Claude and Codex both seat on macOS and their boot
    reads are judged by the room; a Claude Write lands under the room's rules and a
    Codex turn completes. Still unmeasured: a room-side *deny* reaching a Claude or
