@@ -295,9 +295,12 @@ logged-in user, and the client socket accepts that user's uid, which is the valu
 `room_user_sid` holds. Data is under `~/Library/Application Support/TSaRPush`; the sockets are
 under `~/Library/Application Support/TSaR/machine/push`. The install tree is this user's,
 mode 0700 for directories and 0600 for files, which is the simpler POSIX form of the Windows
-DACL checks. The Windows-only operator verbs (`account`, `update`, `inventory`, `set-registry`,
-`move-registry`, `set-room-user`, `refs`) still need pywin32; the keychain-backed account
-storage and full install-tree ACL parity remain to port.
+DACL checks. The account and operator verbs (`account`, `bot`, `migrate`, `reset-room`, `set-registry`,
+`move-registry`, `set-room-user`, `refs`) now work on macOS too: file owner and mode
+(0700/0600) stand in for the Windows DACL handles. `update` and `inventory` remain
+Windows-only, because they check an installed app tree and SCM registrations. There is no
+Keychain store: the Windows design protects these files with a DACL, and the POSIX analogue
+is ownership plus mode.
 
 ### A seat the room judges
 
@@ -520,9 +523,9 @@ Ordered by what a person would hit first:
    Codex pane path (`codex_spawn.py`), which no seat uses.
 3. **Notifications.** The Windows toast path (`frame/toasts.py`) needs a macOS
    replacement (UserNotifications via the Rust shell, or `osascript`).
-4. **Push broker.** The IPC transport (Unix sockets) and the launchd service install are
-   ported; the admin tool's SID-shaped operator commands and the keychain-backed account
-   storage are not. See "The push broker and client after a reboot".
+4. **Push broker.** The IPC transport (Unix sockets), the launchd service install and the
+   account/operator commands are ported; the app-tree `update` and `inventory` are not.
+   See "The push broker and client after a reboot".
 5. **Chrome/layout integration.** `room/layout.py` drives a Chrome app window on
    Windows. The Rust shell replaces that surface.
 6. **Test suite.** The whole suite runs on macOS with a scratch registry: 9610

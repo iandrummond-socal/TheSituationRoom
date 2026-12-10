@@ -1,4 +1,9 @@
-"""Explicit setup: prepare as the room user, provision as admin. No secret argv."""
+"""Explicit setup: prepare as the room user, provision as admin. No secret argv.
+
+On Windows both push services run under their own virtual accounts and provisioning is elevated.
+On macOS they are two per-user launchd agents: `install`, `uninstall`, `start`, `stop` and `status`
+drive them, and the account/operator verbs use file ownership and mode instead of DACL handles.
+"""
 import argparse
 import contextlib
 import ctypes
@@ -31,6 +36,29 @@ def _windows_service():
     return os.name == "nt" or "win32serviceutil" in sys.modules
 
 
+def _windows_acl():
+    """Whether the next ACL check is Windows: the platform, or the ipc.windows seam a test supplied."""
+    if os.name == "nt":
+        return True
+    try:
+        ipc.windows()
+    except policy.Refused:
+        return False
+    return True
+
+
+def _private_path(path, *, directory=False, key=False):
+    """The POSIX form of a held-handle check: a plain path (never a link), this user's, and no one else can
+    write it. A key also refuses every group/other permission. -> its lstat. Raises ValueError by shape."""
+    info = os.lstat(path)
+    if (stat.S_ISLNK(info.st_mode) or bool(stat.S_ISDIR(info.st_mode)) != directory
+            or (not directory and info.st_nlink != 1)):
+        raise ValueError("link, wrong kind or hard-linked")
+    if info.st_uid != os.getuid() or info.st_mode & (0o077 if key else (stat.S_IWGRP | stat.S_IWOTH)):
+        raise ValueError("owner or mode")
+    return info
+
+
 def _launchd():
     from room import launchd
     return launchd
@@ -51,7 +79,8 @@ def elevated():
 def write(path, body):
     path = pathlib.Path(path)
     temporary = path.with_suffix(".new")
-    with temporary.open("x", encoding="utf-8") as output:
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as output:
         json.dump(body, output, indent=2)
         output.flush()
         os.fsync(output.fileno())
@@ -297,6 +326,14 @@ def bot(user_id=None, room_bot_id=None, token_file=None, pairing_file=None):
 
 @contextlib.contextmanager
 def _account_parent(path, broker_sid):
+    if not _windows_acl():
+        try:
+            _private_path(path, directory=True)
+        except Exception as error:
+            raise policy.Refused("account directory unavailable" + _failure_site(error)
+                                 + "; explicit operator recovery required") from None
+        yield
+        return
     handle = None
     try:
         try:
@@ -323,6 +360,14 @@ def _account_parent(path, broker_sid):
 
 @contextlib.contextmanager
 def _protect_key(path, broker_sid):
+    if not _windows_acl():
+        try:
+            _private_path(path, key=True)
+        except Exception as error:
+            raise policy.Refused("fresh account key protection unavailable" + _failure_site(error)
+                                 + "; explicit operator recovery required") from None
+        yield
+        return
     handle = None
     try:
         try:
@@ -390,7 +435,7 @@ def account(account_id, owner, known_hosts):
     # Exactly one enrolled account per owner; a pre-grant string entry is refused by name until it is re-made.
     service.account_rows({**cfg["accounts"], account_id: {"owner": owner, "key": str(key)}})
     from pushbroker.git import environment, run
-    keygen = pathlib.Path(cfg["ssh"]).with_name("ssh-keygen.exe")
+    keygen = pathlib.Path(cfg["ssh"]).with_name("ssh-keygen.exe" if os.name == "nt" else "ssh-keygen")
     broker_sid = ipc.sid("NT SERVICE\\TSaRPushBroker")
     # Only a fresh broker-owned key is published; interrupted setup requires operator recovery.
     with _account_parent(key.parent, broker_sid):
@@ -422,6 +467,13 @@ def account(account_id, owner, known_hosts):
 def _plain_key(path, broker_sid):
     """Read only, on one held handle: the account key is a plain single-link file at exactly `path`, owned by administrators,
     its DACL protected, writable by administrators only and readable by the broker (and no one else)."""
+    if not _windows_acl():
+        try:
+            _private_path(path, key=True)
+        except Exception as error:
+            raise policy.Refused("account key is not the plain protected broker file" + _failure_site(error)
+                                 + "; explicit operator recovery required") from None
+        return
     handle = None
     try:
         try:

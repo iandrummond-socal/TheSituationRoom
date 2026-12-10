@@ -181,8 +181,9 @@ class AccountPublication(unittest.TestCase):
         admin.account("acct", "Acme-Org", str(self.pin))
         self.assertEqual(self.events, ["parent enter", "generate", "protect enter", "publish",
                                        "protect exit", "parent exit"])
-        self.assertEqual(self.generate.call_args.args[0], [str(self.root / "ssh-keygen.exe"),
-            "-t", "ed25519", "-N", "", "-f", str(self.key), "-C", "tsar-broker:acct"])
+        self.assertEqual(self.generate.call_args.args[0],
+                         [str(self.root / ("ssh-keygen.exe" if os.name == "nt" else "ssh-keygen")),
+                          "-t", "ed25519", "-N", "", "-f", str(self.key), "-C", "tsar-broker:acct"])
 
     def test_existing_account_or_key_refuses_before_generation(self):
         for fault in ("account", "key"):
@@ -695,7 +696,7 @@ class KeyMetadata(unittest.TestCase):
 
     def test_real_key_initializer_preserves_vetted_dependency_refusal(self):
         refusal = policy.Refused("pywin32 required for protected Windows push services")
-        with patch.object(ipc, "windows", side_effect=refusal):
+        with patch.object(admin, "_windows_acl", return_value=True), patch.object(ipc, "windows", side_effect=refusal):
             with self.assertRaises(policy.Refused) as caught:
                 with admin._protect_key(self.key, SID):
                     self.fail("missing native dependency admitted")
@@ -2421,6 +2422,84 @@ class PosixServiceInstall(unittest.TestCase):
         self.loaded["com.tsar.push-client"] = True
         with self.assertRaisesRegex(policy.Refused, "com.tsar.push-client is not stopped"):
             admin._stopped()
+
+
+class PosixAccount(unittest.TestCase):
+    """The macOS account path: file ownership and mode stand in for the Windows DACL handles."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = pathlib.Path(self.tmp.name)
+        self.root = self.dir / "TSaRPush"
+        self.broker = self.root / "broker"
+        self.broker.mkdir(parents=True)
+        os.chmod(self.root, 0o700)
+        os.chmod(self.broker, 0o700)
+        self.config = self.broker / "config.json"
+        self.config.write_text("{}", encoding="utf-8")
+        os.chmod(self.config, 0o600)
+        self.key = self.broker / "acct.key"
+        self.pin = self.dir / "pin"
+        self.pin.write_text("github.com ssh-ed25519 fixture\n", encoding="ascii")
+        self.ssh = self.dir / "ssh"
+        self.cfg = {"ssh": str(self.ssh), "accounts": {}}
+        self.published = []
+        self.addCleanup(patch.stopall)
+        patch.object(service, "ROOT", self.root).start()
+        patch.object(admin, "elevated").start()
+        patch.object(ipc, "sid", return_value=str(os.getuid())).start()
+        patch.object(policy, "load", return_value=self.cfg).start()
+        patch("pushbroker.git.run", side_effect=self.keygen).start()
+        patch.object(admin, "write", side_effect=lambda path, body: self.published.append((path, body))).start()
+
+    def keygen(self, argv, **kwargs):
+        descriptor = os.open(self.key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.close(descriptor)
+
+    def test_it_generates_and_publishes_a_private_key_row(self):
+        admin.account("acct", "Acme-Org", str(self.pin))
+        self.assertEqual(stat.S_IMODE(self.key.stat().st_mode), 0o600)
+        self.assertEqual(self.published, [(self.config, {**self.cfg, "accounts": {
+            "acct": {"owner": "acme-org", "key": str(self.key)}}})])
+
+    def test_a_loose_linked_or_hardlinked_key_refuses(self):
+        for fault in ("loose", "symlink", "hardlink"):
+            with self.subTest(fault=fault):
+                for path in (self.key, self.broker / "other.key"):
+                    if path.exists() or path.is_symlink():
+                        path.unlink()
+                if fault == "loose":
+                    self.key.touch()
+                    os.chmod(self.key, 0o644)
+                elif fault == "symlink":
+                    (self.broker / "real").touch()
+                    os.chmod(self.broker / "real", 0o600)
+                    self.key.symlink_to(self.broker / "real")
+                else:
+                    self.key.touch()
+                    os.chmod(self.key, 0o600)
+                    os.link(self.key, self.broker / "other.key")
+                with self.assertRaisesRegex(policy.Refused, "fresh account key protection unavailable"):
+                    with admin._protect_key(self.key, str(os.getuid())):
+                        self.fail("unsafe key admitted")
+
+    def test_a_broker_directory_others_can_write_refuses(self):
+        os.chmod(self.broker, 0o777)
+        with self.assertRaisesRegex(policy.Refused, "account directory unavailable"):
+            with admin._account_parent(self.broker, str(os.getuid())):
+                self.fail("writable parent admitted")
+
+    def test_plain_key_accepts_only_a_private_single_link(self):
+        self.key.touch()
+        os.chmod(self.key, 0o600)
+        admin._plain_key(self.key, str(os.getuid()))
+        os.chmod(self.key, 0o640)
+        with self.assertRaisesRegex(policy.Refused, "not the plain protected broker file"):
+            admin._plain_key(self.key, str(os.getuid()))
+        os.chmod(self.key, 0o600)
+        with self.assertRaisesRegex(policy.Refused, "not the plain protected broker file"):
+            admin._plain_key(self.broker, str(os.getuid()))
 
 
 if __name__ == "__main__":
