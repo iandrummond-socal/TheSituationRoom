@@ -1,7 +1,9 @@
 {
 "symbol": {
+  "PORTING.md": {"find_{w}": 1},
   "room/codex.py": {"_{w}": 4, "self._{w}": 1, "{W}": 9, "{W}_TOOLS": 2},
   "room/librarian.py": {"find_{w}": 2, "spawn.find_{w}": 2},
+  "room/opencode.py": {"spawn.find_{w}": 1},
   "room/spawn.py": {"find_{w}": 3, "{w}": 12}
 },
 "protocol": {
@@ -26,6 +28,7 @@
   "room/tests/test_chrome_flag.py": {"{w}": 1},
   "room/tests/test_codex.py": {"codex.{W}": 3, "test_a_known_{w}_read_is_judged_as_the_claude_tool_and_runs": 1, "test_a_missing_{w}_names_where_to_enable_it": 1, "{Wn}Gate": 1},
   "room/tests/test_native_mail.py": {"{W}": 2, "{w}": 1},
+  "room/tests/test_opencode.py": {"find_{w}": 1},
   "room/tests/test_preview_setup.py": {"{w}": 1},
   "room/tests/test_spawn.py": {"spawn.find_{w}": 2, "{W}": 8, "{w}": 3},
   "room/tests/test_stream.py": {"{w}": 1},

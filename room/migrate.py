@@ -14,7 +14,7 @@ import os
 import time
 import uuid
 
-from . import bridge, config, db, roster, roomconfig
+from . import bridge, config, db, jsonstore, roster, roomconfig
 from .store import MAIL
 
 OPEN = ("started", "sealed")                 # a migration in these states owns X's mail
@@ -29,10 +29,12 @@ class MigrationError(Exception):
 def declared(chair, arc, own_sessions=(), path=None):
     """The relay declarations of `chair` on `arc`: every seat of that name that is not one of the room's own occupants.
     From the declarations file, so a Codex relay seat counts too (the roster only lists Claude sessions)."""
+    target = str(path or config.DECLS_PATH)
     try:
         decls = roster.load_declarations(path)
     except FileNotFoundError:
-        return []                            # no declarations file: a machine that never had a relay, so no relay seats
+        # No file: a machine that never had a relay if it was never read, but a deletion after a good read fails closed.
+        return None if jsonstore.seen(target) else []
     except (OSError, ValueError):
         return None                          # unreadable: the caller refuses rather than guess
     return [dict(d, harness_id=h) for h, d in decls.items()

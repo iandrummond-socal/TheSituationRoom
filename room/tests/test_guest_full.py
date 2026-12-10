@@ -206,7 +206,9 @@ class Note(GuestFull):
 
 class Canon(GuestFull):
     def test_a_canon_doc_comes_back_with_its_hash_and_relative_path(self):
-        rel = "foundation/Coding_Harness_Canon.md"
+        names = sorted(p.name for p in (config.PROJECT_DIR / "canon" / "foundation").glob("*.md"))
+        self.assertTrue(names, "the real foundation has docs")
+        rel = "foundation/" + names[0]
         out = self.ok("canon", {"path": rel})
         data = (config.PROJECT_DIR / "canon" / rel).read_bytes()
         self.assertEqual((out["path"], out["size"], out["sha256"]), (rel, len(data), hashlib.sha256(data).hexdigest()))

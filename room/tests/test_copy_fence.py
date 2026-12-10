@@ -201,11 +201,19 @@ class CopyFence(Frozen):
         home = pathlib.Path.home().resolve()
         fwd = str(home).replace("\\", "/")
         for tool, cmd in [(SH, f"cp _scratch/x.md {fwd}/.claudeX"), (SH, f"cp _scratch/x.md {fwd}/claude"),
-                          (SH, "cp _scratch/x.md _scratch/"), (SH, f"rg x {fwd}/.claude"), (SH, f"echo cp {fwd}/.claude"),
-                          (SH, f"cp x {ROOT_FWD}/.claude")]:                 # this worktree's own .claude is code under review
+                          (SH, "cp _scratch/x.md _scratch/"), (SH, f"rg x {fwd}/.claude"), (SH, f"echo cp {fwd}/.claude")]:
             for chair in ("cc2", "oc"):
                 with self.subTest(chair=chair, cmd=cmd):
                     self.assertEqual(self.verdict(chair, tool, cmd), self.fix_off(chair, tool, cmd))
+
+    def test_the_checkouts_own_claude_directory_is_a_config_surface(self):
+        """Kept strict (owner decision): a .claude in the product checkout is project config a chair must not edit
+        silently. Only the builder worktrees root is exempt as code under review."""
+        cmd = f"cp x {ROOT_FWD}/.claude"
+        for chair, want in (("cc2", "escalate"), ("oc", "deny")):
+            with self.subTest(chair=chair):
+                got = self.verdict(chair, SH, cmd)
+                self.assertEqual((got["disposition"], got["class"]), (want, "config surface"), got)
 
     def test_a_rulebook_chosen_by_room_rules_is_a_config_surface(self):
         """R11c (1-c1cx-F3): the live rulebook is config.RULES, wherever ROOM_RULES put it."""

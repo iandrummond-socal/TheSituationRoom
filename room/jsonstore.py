@@ -24,6 +24,13 @@ _lock = threading.Lock()
 _update_locks = {}
 
 
+def seen(path):
+    """Whether this store was read successfully in this process: after that, a missing file is a deletion, not a
+    machine that never had one. The relay declarations use it to tell those apart."""
+    with _lock:
+        return str(path) in _cache
+
+
 def load(path, strict=False):
     return copy.deepcopy(peek(path, strict))
 

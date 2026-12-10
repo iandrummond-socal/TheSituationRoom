@@ -57,6 +57,7 @@
   "codeboard/tests/technical/view.test.tsx": {"{Nn}": 1}
 },
 "identifier": {
+  "LICENSE": {"{n}botticello": 1},
   "README.md": {"{n}botticello": 1},
   "codeboard/src/blocks/technical/technical.css": {"--{n}": 3},
   "room/approval_overrule.py": {".{n}_needed": 2, "{n}_needed": 5},

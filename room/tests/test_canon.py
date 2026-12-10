@@ -336,7 +336,10 @@ class TheRealTsarManifest(unittest.TestCase):
                 m = canon.manifest("tsar", "probe", 1, folder=out)
         names = [os.path.basename(p) for p in m["reads"]]
         self.assertEqual(names[:2], ["OWNER-RULES.md", "The_Governor.md"])
-        self.assertIn("Coding_Harness_Canon.md", names)
+        foundation = pathlib.Path(config.CANON_SOURCES["tsar"]["foundation"])
+        shipped = sorted(p.name for p in foundation.glob("*.md"))
+        self.assertTrue(shipped, "the real foundation has docs")
+        self.assertTrue(set(shipped) <= set(names), (shipped, names))
         self.assertEqual(m["count"], len(names))
 
 

@@ -88,6 +88,10 @@ class DeclarationsCache(unittest.TestCase):
             roster.load_declarations(self.path)
         self.assertIsNone(migrate.declared("cc5", "A", path=self.path))
 
+    def test_a_file_that_never_existed_means_no_relay(self):
+        from room import migrate
+        self.assertEqual(migrate.declared("cc5", "A", path=self.path.parent / "never-there.json"), [])
+
 
 class StaleRoster(unittest.TestCase):
     def setUp(self):
