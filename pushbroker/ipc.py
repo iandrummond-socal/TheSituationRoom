@@ -1,8 +1,10 @@
-"""Windows handles and explicit pipe access; imports do not require pywin32."""
+"""Handles and explicit pipe access: Windows named pipes, or Unix-domain sockets on POSIX; imports do not require pywin32."""
 import contextlib
 import json
 import os
 import pathlib
+import socket
+import stat
 import struct
 import sys
 import time
@@ -11,8 +13,18 @@ import threading
 from .policy import Refused
 
 
-BROKER_PIPE = r"\\.\pipe\TSaRPushBroker"
-CLIENT_PIPE = r"\\.\pipe\TSaRPushClient"
+POSIX = os.name != "nt"
+if POSIX:
+    # A Unix-domain socket stands in for the named pipe. The folder is the machine folder's push subfolder
+    # (TSAR_PUSH_SOCKET_DIR overrides it); the socket file's 0600 mode is the access control the pipe SDDL is.
+    _SOCKET_DIR = pathlib.Path(os.environ.get("TSAR_PUSH_SOCKET_DIR") or (
+        pathlib.Path.home() / "Library" / "Application Support" / "TSaR" / "machine" / "push" if sys.platform == "darwin"
+        else pathlib.Path.home() / ".local" / "share" / "TSaR" / "machine" / "push"))
+    BROKER_PIPE = str(_SOCKET_DIR / "broker.sock")
+    CLIENT_PIPE = str(_SOCKET_DIR / "client.sock")
+else:
+    BROKER_PIPE = r"\\.\pipe\TSaRPushBroker"
+    CLIENT_PIPE = r"\\.\pipe\TSaRPushClient"
 MAX_FRAME = 64 * 1024
 # pywin32's win32con does not define these Win32 values, so they are named here.
 FILE_READ_ATTRIBUTES = 0x0080
@@ -33,6 +45,56 @@ def remaining(deadline):
     if left <= 0:
         raise Refused("push submit deadline expired")
     return left
+
+
+# ---- the POSIX side of the transport --------------------------------------------------------------------------------
+def _is_socket(handle):
+    """Whether this handle is a Unix-domain socket (the POSIX transport) rather than a Windows pipe handle."""
+    return isinstance(handle, socket.socket)
+
+
+def close(handle):
+    """Close a pipe or socket handle, whichever this transport gave."""
+    if _is_socket(handle):
+        handle.close()
+    else:
+        handle.Close()
+
+
+def _peer_uid(handle):
+    """The uid on the other end of a connected Unix-domain socket: getpeereid on macOS/BSD, SO_PEERCRED on Linux."""
+    if hasattr(handle, "getpeereid"):
+        return handle.getpeereid()[0]
+    if hasattr(socket, "SO_PEERCRED"):
+        raw = handle.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        return struct.unpack("3i", raw)[1]
+    import ctypes       # macOS's libc getpeereid, which this Python does not wrap
+    libc = ctypes.CDLL(None, use_errno=True)
+    uid, gid = ctypes.c_uint(), ctypes.c_uint()
+    if libc.getpeereid(handle.fileno(), ctypes.byref(uid), ctypes.byref(gid)) != 0:
+        raise Refused(f"push IPC peer credentials unavailable ({ctypes.get_errno()})")
+    return uid.value
+
+
+def _recv_exact(handle, count, deadline, stop=None):
+    """Exactly `count` bytes from the socket, or Refused: stopped, past the deadline, or disconnected."""
+    value = bytearray()
+    while len(value) < count:
+        if stop is not None and stop.is_set():
+            raise Refused("push IPC bounded timeout or service stopped")
+        handle.settimeout(max(0.01, remaining(deadline)) if deadline is not None else 0.5)
+        try:
+            chunk = handle.recv(count - len(value))
+        except socket.timeout:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise Refused("push IPC bounded deadline expired after possible IO") from None
+            continue
+        except OSError:
+            raise Refused("push IPC disconnected") from None
+        if not chunk:
+            raise Refused("push IPC disconnected")
+        value.extend(chunk)
+    return bytes(value)
 
 
 class _IOPool:
@@ -191,6 +253,24 @@ def _overlapped(handle, operation, timeout, stop=None, *, connect=False, deadlin
 
 
 def accept(handle, stop):
+    """Wait for one client. A Windows pipe keeps the same handle; a POSIX socket listener -> the connected socket,
+    which the caller reads and writes from then on."""
+    if _is_socket(handle):
+        end = time.monotonic() + 3600
+        handle.settimeout(1.0)
+        while True:
+            if stop is not None and stop.is_set():
+                raise Refused("push IPC bounded timeout or service stopped")
+            if time.monotonic() >= end:
+                raise Refused("push IPC bounded deadline expired after possible IO")
+            try:
+                conn, _ = handle.accept()
+                handle.close()                # one client per instance, as the Windows pipe: the caller owns the connection
+                return conn
+            except socket.timeout:
+                continue
+            except OSError:
+                raise Refused("push IPC accept failed") from None
     pipes = windows()[3]
     _overlapped(handle, lambda ov: pipes.ConnectNamedPipe(handle, ov), 3600, stop, connect=True)
 
@@ -209,6 +289,8 @@ def windows():
 
 
 def sid(account):
+    if os.name != "nt":                  # no service accounts: every process is the one user, and its identity is the uid
+        return str(os.getuid())
     return windows()[4].ConvertSidToStringSid(windows()[4].LookupAccountName(None, account)[0])
 
 
@@ -378,11 +460,21 @@ def protected_directory(path, service_sid, tree):
 
 
 def identity(handle):
+    if _is_socket(handle):
+        st = os.fstat(handle.fileno())
+        return st.st_dev, st.st_ino
     info = windows()[2].GetFileInformationByHandle(handle)
     return info[4], (info[8] << 32) | info[9]
 
 
 def directory_identity(path):
+    if os.name != "nt":
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode):
+            raise Refused("enrollment directory is a reparse point")
+        if not stat.S_ISDIR(st.st_mode):
+            raise Refused("enrollment directory is not a directory")
+        return st.st_dev, st.st_ino
     _, con, files, _, _, _ = windows()
     handle = files.CreateFile(str(path), FILE_READ_ATTRIBUTES, con.FILE_SHARE_READ, None,
                               con.OPEN_EXISTING, con.FILE_FLAG_BACKUP_SEMANTICS |
@@ -396,6 +488,12 @@ def directory_identity(path):
 
 
 def require_protected(path, allowed_sids):
+    if os.name != "nt":                 # the owner is the allowed one (or root) and nobody else may write
+        st = os.stat(path, follow_symlinks=False)
+        allowed = {str(value) for value in allowed_sids} | {str(os.getuid()), "0"}
+        if str(st.st_uid) not in allowed or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise Refused("protected runtime owner or DACL invalid")
+        return
     security = windows()[4]
     descriptor = security.GetFileSecurity(str(path), security.DACL_SECURITY_INFORMATION |
                                          security.OWNER_SECURITY_INFORMATION)
@@ -411,6 +509,8 @@ def require_protected(path, allowed_sids):
 
 
 def current_sid():
+    if os.name != "nt":
+        return str(os.getuid())
     import win32api
     security = windows()[4]
     token = security.OpenProcessToken(win32api.GetCurrentProcess(), security.TOKEN_QUERY)
@@ -423,6 +523,13 @@ def current_sid():
 def require_admin_code(path, *, skip_inherit_only=False):
     """`skip_inherit_only` is for a stock folder that holds an executable (Git's cmd, System32\\OpenSSH): Windows ships it with a
     CREATOR OWNER inherit-only full-control ACE. The code tree stays strict."""
+    if os.name != "nt":                 # root's or our own code, and nobody else may write it
+        st = os.stat(path, follow_symlinks=False)
+        if stat.S_ISLNK(st.st_mode):
+            raise Refused("installed code reparse point refused")
+        if st.st_uid not in (0, os.getuid()) or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise Refused("installed executable/runtime owner or DACL invalid")
+        return
     _, con, files, _, _, _ = windows()
     path = pathlib.Path(os.path.abspath(path))
     handle = files.CreateFile(str(path), FILE_READ_ATTRIBUTES | con.READ_CONTROL, con.FILE_SHARE_READ,
@@ -437,14 +544,21 @@ def require_admin_code(path, *, skip_inherit_only=False):
 
 @contextlib.contextmanager
 def bot_lock(path):
-    import msvcrt
     file = pathlib.Path(path).open("a+b")
     try:
-        file.seek(0)
-        try:
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
-            raise Refused("broker approval bot already has a poller") from None
+        if os.name != "nt":
+            import fcntl
+            try:
+                fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise Refused("broker approval bot already has a poller") from None
+        else:
+            import msvcrt
+            file.seek(0)
+            try:
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                raise Refused("broker approval bot already has a poller") from None
         yield
     finally:
         file.close()
@@ -531,6 +645,12 @@ def capture(source, destination, directory_id, workspace, *, opener=Source,
 
 def spawn(argv, cwd, env, stdout, stderr):
     """Assign a suspended Windows process to its kill job before it can spawn SSH."""
+    if os.name != "nt":
+        import subprocess
+        # A new session is the POSIX kill unit: process_job needs no handle, and closing it reaps nothing
+        # the group does not already contain.
+        return subprocess.Popen(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=stdout,
+                                stderr=stderr, start_new_session=True), None
     import msvcrt
     import subprocess
     import win32api
@@ -588,6 +708,8 @@ def spawn(argv, cwd, env, stdout, stderr):
 
 
 def process_job(process_handle):
+    if os.name != "nt":
+        return None               # the child already leads its own session (spawn)
     import win32job
     job = win32job.CreateJobObject(None, "")
     settings = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
@@ -607,6 +729,15 @@ def send(handle, body, deadline=None):
     if len(payload) > MAX_FRAME:
         raise Refused("push IPC frame too large")
     packet = struct.pack("!I", len(payload)) + payload
+    if _is_socket(handle):
+        try:
+            handle.settimeout(remaining(deadline))
+            handle.sendall(packet)
+        except socket.timeout:
+            raise Refused("push IPC bounded deadline expired after possible IO") from None
+        except OSError:
+            raise Refused("push IPC disconnected") from None
+        return
     count = _overlapped(handle, lambda ov: windows()[2].WriteFile(handle, packet, ov), remaining(deadline),
                         deadline=deadline)
     if count != len(packet):
@@ -618,6 +749,21 @@ def receive(handle, timeout=10, stop=None, deadline=None, *, wait_idle=False):
         raise Refused("push IPC idle wait cannot replace a request deadline")
     if not wait_idle and deadline is None:
         deadline = time.monotonic() + timeout
+    if _is_socket(handle):
+        if wait_idle:
+            # Only the authenticated persistent connection waits without a frame deadline.
+            first = _recv_exact(handle, 1, None, stop)
+            deadline = time.monotonic() + timeout
+            header = first + _recv_exact(handle, 3, deadline, stop)
+        else:
+            header = _recv_exact(handle, 4, deadline, stop)
+        size = struct.unpack("!I", header)[0]
+        if size > MAX_FRAME:
+            raise Refused("push IPC frame too large")
+        try:
+            return json.loads(_recv_exact(handle, size, deadline, stop))
+        except (ValueError, UnicodeError, RecursionError):      # a frame under MAX_FRAME can still nest too deep to parse
+            raise Refused("push IPC invalid JSON") from None
     files = windows()[2]
     def read(count):
         value = bytearray()
@@ -649,6 +795,8 @@ def receive(handle, timeout=10, stop=None, deadline=None, *, wait_idle=False):
 
 
 def peer_sid(handle):
+    if _is_socket(handle):                 # the POSIX identity is the peer's uid, spelled like sid() spells it
+        return str(_peer_uid(handle))
     security = windows()[4]
     security.ImpersonateNamedPipeClient(handle)
     try:
@@ -664,6 +812,30 @@ def peer_sid(handle):
 
 
 def pipe_server(path, client_sid):
+    if os.name != "nt":
+        path = pathlib.Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            mode = os.stat(path).st_mode
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISSOCK(mode):
+                raise Refused("push IPC socket path exists and is not a socket")
+            os.unlink(path)               # a stale socket from a broker that ended
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            old = os.umask(0o177)          # the bind's own mode: owner only, never a window for another user
+            try:
+                server.bind(str(path))
+            finally:
+                os.umask(old)
+            os.chmod(path, 0o600)
+            server.listen(1)
+        except BaseException:
+            server.close()
+            raise
+        return server
     _, con, _, pipes, _, _ = windows()
     return pipes.CreateNamedPipe(path, pipes.PIPE_ACCESS_DUPLEX | 0x00080000 | con.FILE_FLAG_OVERLAPPED,
         pipes.PIPE_TYPE_BYTE | pipes.PIPE_READMODE_BYTE | pipes.PIPE_WAIT | 0x8,
@@ -690,6 +862,30 @@ def _stage(stage, call, *args):
 
 def connect(path, expected_sid, deadline=None):
     deadline = time.monotonic() + 10 if deadline is None else deadline
+    if os.name != "nt":
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            while True:
+                try:
+                    sock.connect(path)
+                    break
+                except (FileNotFoundError, ConnectionRefusedError):
+                    if time.monotonic() >= deadline:
+                        raise ConnectStageError("wait", TimeoutError()) from None
+                    time.sleep(0.05)
+                except OSError as error:
+                    raise ConnectStageError("open", error) from None
+            try:
+                owner = str(_peer_uid(sock))
+            except Exception as error:
+                raise ConnectStageError("owner", error) from None
+            if owner != expected_sid:
+                raise Refused("push pipe server identity mismatch")
+            remaining(deadline)
+            return sock
+        except BaseException:
+            sock.close()
+            raise
     _, con, files, pipes, security, _ = windows()
     _stage("wait", pipes.WaitNamedPipe, path, max(1, min(1000, int(remaining(deadline) * 1000))))
     handle = _stage("open", files.CreateFile, path, PIPE_OPEN_RIGHTS, 0, None, con.OPEN_EXISTING,

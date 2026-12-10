@@ -271,7 +271,7 @@ class Client:
                 raise refused
             return reply["result"]
         finally:
-            handle.Close()
+            ipc.close(handle)
 
     def call(self, op, body, actor=None, deadline=None):
         deadline = time.monotonic() + 10 if deadline is None else deadline

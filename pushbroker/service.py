@@ -431,7 +431,8 @@ class BrokerRuntime:
         while not self.stop.is_set():
             handle = ipc.pipe_server(ipc.BROKER_PIPE, peer)
             try:
-                ipc.accept(handle, self.stop)
+                conn = ipc.accept(handle, self.stop)     # a POSIX socket accept hands over the connection; a pipe returns None
+                handle = conn if conn is not None else handle
                 hello = ipc.receive(handle)
                 if ipc.peer_sid(handle) != peer:
                     raise Refused("broker pipe client service identity mismatch")
@@ -458,7 +459,7 @@ class BrokerRuntime:
             except (Refused, types.error):
                 self.error = "protected client disconnected or refused"
             finally:
-                handle.Close()
+                ipc.close(handle)
 
 
 class PreForward(Refused):
@@ -555,7 +556,7 @@ class ClientRuntime:
             ipc.remaining(deadline)
         except Exception:
             if self.broker is not None:
-                self.broker.Close()
+                ipc.close(self.broker)
             self.broker = None
             raise Refused("protected broker connection lost; no retry") from None
         if "error" in reply:
@@ -567,7 +568,8 @@ class ClientRuntime:
         while not self.stop.is_set():
             handle = ipc.pipe_server(ipc.CLIENT_PIPE, self.cfg["room_user_sid"])
             try:
-                ipc.accept(handle, self.stop)
+                conn = ipc.accept(handle, self.stop)     # a POSIX socket accept hands over the connection; a pipe returns None
+                handle = conn if conn is not None else handle
                 message = ipc.receive(handle)
                 if ipc.peer_sid(handle) != self.cfg["room_user_sid"]:
                     raise Refused("room process user SID mismatch")
@@ -582,10 +584,10 @@ class ClientRuntime:
                     ipc.send(handle, reply, deadline=reply_deadline)
             except (Refused, types.error):
                 if self.broker is not None:
-                    self.broker.Close()
+                    ipc.close(self.broker)
                     self.broker = None
             finally:
-                handle.Close()
+                ipc.close(handle)
 
 
 def service_classes():

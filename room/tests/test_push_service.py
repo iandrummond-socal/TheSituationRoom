@@ -954,7 +954,7 @@ class RuntimeRequests(Fixture):
         with patch.object(service.threading, "Thread"), \
              patch.object(ipc, "windows", return_value=(None, None, None, None, None, types.SimpleNamespace(error=OSError))), \
              patch.object(ipc, "pipe_server", return_value=handle), patch.object(ipc, "sid", return_value="sid"), \
-             patch.object(ipc, "accept"), patch.object(ipc, "peer_sid", return_value="sid"), \
+             patch.object(ipc, "accept", return_value=None), patch.object(ipc, "peer_sid", return_value="sid"), \
              patch.object(ipc, "receive", side_effect=receive), patch.object(ipc, "send") as send:
             self.runtime.serve()
         handle.Close.assert_called_once()

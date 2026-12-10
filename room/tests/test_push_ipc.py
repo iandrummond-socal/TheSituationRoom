@@ -98,6 +98,7 @@ class Win32Values(unittest.TestCase):
                          (0x80, 0x200000, 0x10000))
 
 
+@unittest.skipUnless(os.name == "nt", "Windows ACLs and named-pipe identity, exercised through Win32 fakes")
 class AdminACL(unittest.TestCase):
     def test_plain_file_and_directory_pass_but_reparse_refuses(self):
         for fault in ("file", None, "reparse"):
@@ -141,6 +142,7 @@ class AdminACL(unittest.TestCase):
             native.handles[0].Close.assert_called_once()
 
 
+@unittest.skipUnless(os.name == "nt", "Windows ACLs and named-pipe identity, exercised through Win32 fakes")
 class AncestorACL(unittest.TestCase):
     """oc#285: an existing ancestor keeps its stock ACEs; fresh and code directories keep the strict mask."""
     PATH = pathlib.Path("C:/ProgramData")
@@ -198,6 +200,7 @@ class AncestorACL(unittest.TestCase):
                     ipc.InstallTree("C:/x")._open(self.PATH)
 
 
+@unittest.skipUnless(os.name == "nt", "Windows ACLs and named-pipe identity, exercised through Win32 fakes")
 class ExecutableFolderACL(unittest.TestCase):
     """oc#285: Git's cmd and System32\\OpenSSH ship a CREATOR OWNER inherit-only full-control ACE; only the opt-in skips it."""
     USERS, OWNER = "S-1-5-32-545", "S-1-3-0"
@@ -572,6 +575,7 @@ class Deadlines(unittest.TestCase):
         self.assertGreater(ipc.remaining(time.monotonic() + 10), 0)
 
 
+@unittest.skipUnless(os.name == "nt", "Windows ACLs and named-pipe identity, exercised through Win32 fakes")
 class ConnectStages(unittest.TestCase):
     """ipc.connect names the Win32 stage that failed and the numeric winerror, never the cause's message, and still closes the handle."""
 
