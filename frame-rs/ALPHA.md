@@ -5,7 +5,8 @@ Nothing needs to be installed first, but read the two setup notes before opening
 
 ## Requirements
 
-- An **Apple Silicon** Mac (the bundled runtime is arm64) on macOS 12 or later.
+- A Mac on macOS 12 or later: **Apple Silicon** or **Intel**. Download the build for your
+  Mac (`arm64` or `intel`).
 - The app is **ad-hoc signed, not notarized**, so Gatekeeper will object the first time.
 
 ## Open it
@@ -43,11 +44,11 @@ rm -rf "/Applications/The Rust Room.app"
 
 ## Known limits of this alpha
 
-- The cockpit **terminal** pane is unavailable on macOS (the frame-ownership check is
-  Windows-only; the gate refuses rather than opening it to any local process).
+- The cockpit **terminal** pane is available when the app started the room (the normal
+  bundled launch); a room started from a shell refuses it.
 - The push broker's Windows-only verbs (`update`, `inventory`) are ported, but the
   account/Keychain setup is a separate admin step.
-- Intel Macs are not supported by this build.
+- The Intel build runs under Rosetta only on Apple Silicon; it is native on Intel.
 - No auto-update: a new build is a new app.
 
 Report problems with: what you did, what you expected, what happened, and any text in

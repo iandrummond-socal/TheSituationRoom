@@ -265,17 +265,22 @@ Two defects this exposed, both fixed:
 
 ### The bundled alpha app
 
-`frame-rs/bundle.sh` builds `dist/The Rust Room.app`, which is self-contained: the shell, a
-standalone CPython (found with `PYTHON_RUNTIME` or `uv python find 3.13`) under
+`frame-rs/bundle.sh` builds `dist/<arch>/The Rust Room.app`, which is self-contained: the shell, a
+standalone CPython (found with `PYTHON_RUNTIME`, `--python` or `uv python find 3.13`) under
 `Contents/Resources/python`, and `room/`, `web/` and `pushbroker/` under
 `Contents/Resources/room-src`. The launcher passes `--project-root` and `--python` into those
 paths and adds the usual Homebrew and `~/.local/bin` folders to `PATH`, so a Finder launch
 needs no checkout and no Python on the machine. The owner's `canon/` and profiles are not
 copied.
 
+One app per architecture (`--arch arm64|x86_64`), each with a matching runtime, so a download
+carries only what its Mac can run: about 98 MB arm64 and 89 MB Intel on disk (36 MB and 31 MB
+zipped), against roughly 170 MB for a universal app. `uv` only fetches runtimes for its own
+host, so a cross build needs `--python` pointing at a standalone runtime of that architecture.
+
 It is ad-hoc signed, not notarized: a quarantined copy meets Gatekeeper and must be
-right-clicked open (or de-quarantined). The bundled runtime is the host architecture, arm64
-on this machine. `frame-rs/ALPHA.md` is the note to hand a tester, including the uninstall.
+right-clicked open (or de-quarantined). `frame-rs/ALPHA.md` is the note to hand a tester,
+including the uninstall.
 
 ### The switchboard after a reboot
 
