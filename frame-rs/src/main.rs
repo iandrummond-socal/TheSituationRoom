@@ -5,7 +5,7 @@
 //! menu bar on close, and remembers where the window was.
 //!
 //!     tsar-frame [--url http://127.0.0.1:8787/] [--spawn] [--project-root DIR] [--python PATH]
-//!                [--check-setup] [--check-update]
+//!                [--check-setup] [--check-update] [--install-update]
 //!
 //! --spawn starts `python -m room --room tsar` in the project root and stops it on quit;
 //! after the in-app first run it starts the room that setup just configured, once the
@@ -28,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager,
     hotkey::{Code, HotKey, Modifiers},
@@ -45,6 +45,8 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 use wry::WebViewBuilder;
+
+mod update;
 
 const DEFAULT_URL: &str = "http://127.0.0.1:8787/";
 const WINDOW_FILE: &str = "window.json";
@@ -64,6 +66,7 @@ struct Args {
     check_setup: bool,
     check_notify: bool,
     check_update: bool,
+    install_update: bool,
 }
 
 /// The clone the machine profile names (`config.json`'s product_root), for a launch that has no useful working
@@ -85,6 +88,7 @@ fn parse_args() -> Args {
         check_setup: false,
         check_notify: false,
         check_update: false,
+        install_update: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -94,6 +98,7 @@ fn parse_args() -> Args {
             "--check-setup" => args.check_setup = true,
             "--check-notify" => args.check_notify = true,
             "--check-update" => args.check_update = true,
+            "--install-update" => args.install_update = true,
             "--project-root" => {
                 if let Some(value) = it.next() {
                     args.project_root = PathBuf::from(value);
@@ -162,6 +167,62 @@ fn check_update() {
         .filter(|out| out.status.success())
         .and_then(|out| latest_from_release_json(&String::from_utf8_lossy(&out.stdout)));
     println!("{}", update_line(latest.as_deref()));
+}
+
+/// The latest release body from the download repo, or None when it cannot be read.
+fn release_json() -> Option<serde_json::Value> {
+    let out = Command::new("curl").args(["-fsSL", RELEASES_URL]).output().ok()?;
+    out.status.success().then_some(())?;
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+/// The tag of a newer alpha than this build, or None when it is up to date or the check failed.
+fn newer_release() -> Option<String> {
+    let tag = latest_from_release_json(&release_json()?.to_string())?;
+    (is_newer(&tag, &format!("v{APP_VERSION}")) == Some(true)).then_some(tag)
+}
+
+/// The running app bundle: .../The Rust Room.app/Contents/MacOS/frame-rs, three parents up.
+fn app_root() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let app = executable.parent()?.parent()?.parent()?;
+    app.extension().map(|x| x == "app").unwrap_or(false).then(|| app.to_path_buf())
+}
+
+/// Download, prove and swap the newer app for this architecture. -> (tag, the kept old tree).
+fn install_update() -> Result<(String, PathBuf)> {
+    let release = release_json().ok_or_else(|| anyhow!("the release list could not be read"))?;
+    let tag = release.get("tag_name").and_then(|v| v.as_str()).unwrap_or("newer-alpha").to_string();
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "intel" };
+    let asset = update::asset_for(&release, arch).ok_or_else(|| anyhow!("the release has no {arch} app"))?;
+    let app = app_root().ok_or_else(|| anyhow!("this is not running from an app bundle"))?;
+    let workdir = data_dir().join("updates").join(&tag);
+    let backup = update::install(&asset, &app, &workdir, true).map_err(|message| anyhow!(message))?;
+    Ok((tag, backup))
+}
+
+/// The tray's check: report, offer, and install on a yes. Blocks while it downloads; an alpha is allowed that.
+fn check_for_updates() {
+    let Some(tag) = newer_release() else {
+        let _ = ask_choice("The Rust Room", &format!("You have v{APP_VERSION}; no newer alpha was found."), &["OK"]);
+        return;
+    };
+    let choice = ask_choice(
+        "The Rust Room",
+        &format!("v{tag} is available (you have v{APP_VERSION}). Update now? The app is replaced and the switchboard restarted; reopen it afterwards."),
+        &["Update", "Later"],
+    );
+    if choice.as_deref() != Some("Update") {
+        return;
+    }
+    match install_update() {
+        Ok((tag, _)) => {
+            let _ = ask_choice("The Rust Room", &format!("Updated to {tag}. Quit and reopen The Rust Room."), &["OK"]);
+        }
+        Err(error) => {
+            let _ = ask_choice("The Rust Room", &format!("The update stopped: {error}"), &["OK"]);
+        }
+    }
 }
 
 fn local_appdata() -> PathBuf {
@@ -807,6 +868,11 @@ fn main() -> Result<()> {
         check_update();
         return Ok(());
     }
+    if args.install_update {
+        let (tag, backup) = install_update()?;
+        println!("{}", json!({"updated": tag, "backup": backup.display().to_string()}));
+        return Ok(());
+    }
     if args.check_notify {
         // One poll, printed: what a notification would say, without sending one. The same parse the loop uses.
         let Some((port, token)) = notification_target(&args) else {
@@ -870,8 +936,9 @@ fn main() -> Result<()> {
     let show = MenuItem::new("Show The Rust Room", true, None);
     let reload = MenuItem::new("Reload", true, None);
     let setup = MenuItem::new("First run…", true, None);
+    let updates = MenuItem::new("Check for Updates…", true, None);
     let quit = MenuItem::new("Quit", true, None);
-    tray_menu.append_items(&[&show, &reload, &setup, &PredefinedMenuItem::separator(), &quit])?;
+    tray_menu.append_items(&[&show, &reload, &setup, &updates, &PredefinedMenuItem::separator(), &quit])?;
     let icon = tray_icon::Icon::from_rgba(menu_bar_icon(), 22, 22)?;
     let _tray = TrayIconBuilder::new()
         .with_menu(Box::new(tray_menu))
@@ -893,6 +960,7 @@ fn main() -> Result<()> {
     let show_id = show.id().clone();
     let reload_id = reload.id().clone();
     let setup_id = setup.id().clone();
+    let update_id = updates.id().clone();
     let quit_id = quit.id().clone();
     let setup_root = args.project_root.clone();
     let setup_python = args.python.clone();
@@ -952,6 +1020,8 @@ fn main() -> Result<()> {
                         }
                     } else if event.id == setup_id {
                         let _ = first_run_setup(&setup_root, &setup_python);
+                    } else if event.id == update_id {
+                        check_for_updates();
                     } else if event.id == quit_id {
                         quitting.store(true, Ordering::SeqCst);
                         *control_flow = ControlFlow::Exit;
