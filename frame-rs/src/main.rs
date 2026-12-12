@@ -5,7 +5,7 @@
 //! menu bar on close, and remembers where the window was.
 //!
 //!     tsar-frame [--url http://127.0.0.1:8787/] [--spawn] [--project-root DIR] [--python PATH]
-//!                [--check-setup]
+//!                [--check-setup] [--check-update]
 //!
 //! --spawn starts `python -m room --room tsar` in the project root and stops it on quit;
 //! after the in-app first run it starts the room that setup just configured, once the
@@ -50,6 +50,12 @@ const DEFAULT_URL: &str = "http://127.0.0.1:8787/";
 const WINDOW_FILE: &str = "window.json";
 const DEFAULT_SIZE: (f64, f64) = (1280.0, 860.0);
 
+/// The alpha tag without the leading v (`v0.1.0-alpha.3` is published as this). Must match the published release.
+const APP_VERSION: &str = "0.1.0-alpha.3";
+
+/// The latest published release: `--check-update` reads its `tag_name` and nothing else.
+const RELEASES_URL: &str = "https://api.github.com/repos/iandrummond-socal/the-rust-room-alpha/releases/latest";
+
 struct Args {
     url: String,
     spawn: bool,
@@ -57,6 +63,7 @@ struct Args {
     python: String,
     check_setup: bool,
     check_notify: bool,
+    check_update: bool,
 }
 
 /// The clone the machine profile names (`config.json`'s product_root), for a launch that has no useful working
@@ -77,6 +84,7 @@ fn parse_args() -> Args {
         python: "python3".to_string(),
         check_setup: false,
         check_notify: false,
+        check_update: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -85,6 +93,7 @@ fn parse_args() -> Args {
             "--spawn" => args.spawn = true,
             "--check-setup" => args.check_setup = true,
             "--check-notify" => args.check_notify = true,
+            "--check-update" => args.check_update = true,
             "--project-root" => {
                 if let Some(value) = it.next() {
                     args.project_root = PathBuf::from(value);
@@ -99,6 +108,60 @@ fn parse_args() -> Args {
         }
     }
     args
+}
+
+/// `vMAJOR.MINOR.PATCH[-alpha.N]` -> (major, minor, patch, alpha). A plain tag counts as alpha 0;
+/// anything else (no v, beta, garbage) is None.
+fn parse_release_tag(tag: &str) -> Option<(u64, u64, u64, u64)> {
+    let rest = tag.strip_prefix('v')?;
+    let (numbers, alpha) = match rest.split_once("-alpha.") {
+        Some((numbers, alpha)) => (numbers, Some(alpha)),
+        None if !rest.contains('-') => (rest, None),
+        None => return None,
+    };
+    let mut parts = numbers.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let alpha = match alpha {
+        Some(text) => text.parse().ok()?,
+        None => 0,
+    };
+    Some((major, minor, patch, alpha))
+}
+
+/// Whether `latest` is strictly newer than `current`, comparing (major, minor, patch, alpha) in order.
+/// None when either tag is unparseable.
+fn is_newer(latest: &str, current: &str) -> Option<bool> {
+    Some(parse_release_tag(latest)? > parse_release_tag(current)?)
+}
+
+/// The `tag_name` of a GitHub release body, or None when the JSON is not one or names no tag.
+fn latest_from_release_json(body: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    value.get("tag_name")?.as_str().map(str::to_string)
+}
+
+/// The one JSON line `--check-update` prints: nulls when the check could not read a release.
+fn update_line(latest: Option<&str>) -> String {
+    let current = format!("v{APP_VERSION}");
+    let newer = latest.and_then(|tag| is_newer(tag, &current));
+    json!({"current": APP_VERSION, "latest": latest, "newer": newer}).to_string()
+}
+
+/// Fetch the latest release tag with curl and print one JSON line. Any failure prints nulls and still
+/// succeeds: a check must never break the shell. Nothing is downloaded or installed.
+fn check_update() {
+    let latest = Command::new("curl")
+        .args(["-fsSL", RELEASES_URL])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| latest_from_release_json(&String::from_utf8_lossy(&out.stdout)));
+    println!("{}", update_line(latest.as_deref()));
 }
 
 fn local_appdata() -> PathBuf {
@@ -740,6 +803,10 @@ fn main() -> Result<()> {
         println!("{}", if is_set_up() { "set up" } else { "not set up" });
         return Ok(());
     }
+    if args.check_update {
+        check_update();
+        return Ok(());
+    }
     if args.check_notify {
         // One poll, printed: what a notification would say, without sending one. The same parse the loop uses.
         let Some((port, token)) = notification_target(&args) else {
@@ -1114,5 +1181,50 @@ mod tests {
     #[test]
     fn a_closed_port_does_not_answer() {
         assert!(!url_answers("http://127.0.0.1:1/"), "nothing listens on 1");
+    }
+
+    #[test]
+    fn a_release_tag_parses_only_the_shapes_we_publish() {
+        assert_eq!(parse_release_tag("v1.2.3-alpha.4"), Some((1, 2, 3, 4)));
+        assert_eq!(parse_release_tag("v0.1.0"), Some((0, 1, 0, 0)));
+        assert_eq!(parse_release_tag("v10.20.30-alpha.0"), Some((10, 20, 30, 0)));
+        for bad in [
+            "", "1.2.3", "v1.2", "v1.2.3-beta.1", "v1.2.3-alpha.x", "v1.2.3-alpha.1.2", "garbage", "v",
+        ] {
+            assert_eq!(parse_release_tag(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_release_orders_by_major_minor_patch_then_alpha() {
+        assert_eq!(is_newer("v0.2.0", "v0.1.9"), Some(true));
+        assert_eq!(is_newer("v0.1.10", "v0.1.9"), Some(true));
+        assert_eq!(is_newer("v0.1.0-alpha.10", "v0.1.0-alpha.9"), Some(true));
+        assert_eq!(is_newer("v0.1.0-alpha.9", "v0.1.0-alpha.10"), Some(false));
+        assert_eq!(is_newer("v0.1.0-alpha.9", "v0.1.0"), Some(true));
+        assert_eq!(is_newer("v0.1.0", "v0.1.0-alpha.9"), Some(false));
+        assert_eq!(is_newer("v0.1.0", "v0.1.0"), Some(false));
+    }
+
+    #[test]
+    fn is_newer_says_nothing_when_a_tag_is_garbage() {
+        assert_eq!(is_newer("garbage", "v0.1.0"), None);
+        assert_eq!(is_newer("v0.1.0", "nope"), None);
+        assert_eq!(is_newer("", ""), None);
+    }
+
+    #[test]
+    fn the_update_line_is_json_from_a_release_body() {
+        let body = r#"{"tag_name": "v0.1.0-alpha.4", "name": "Alpha 4"}"#;
+        let value: serde_json::Value =
+            serde_json::from_str(&update_line(latest_from_release_json(body).as_deref())).unwrap();
+        assert_eq!(value["current"], APP_VERSION);
+        assert_eq!(value["latest"], "v0.1.0-alpha.4");
+        assert_eq!(value["newer"], true);
+
+        let failed: serde_json::Value = serde_json::from_str(&update_line(None)).unwrap();
+        assert_eq!(failed["current"], APP_VERSION);
+        assert!(failed["latest"].is_null());
+        assert!(failed["newer"].is_null());
     }
 }
