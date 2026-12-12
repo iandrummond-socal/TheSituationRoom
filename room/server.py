@@ -614,12 +614,13 @@ class Handler(BaseHTTPRequestHandler):
     def _from_frame(self):
         """Whether this request's loopback connection is owned by a WebView2 process of the cockpit frame (room/peer.py). The terminal gates use it:
         any other caller, an ambiguous owner or a failed read is refused. The page token no longer asks (_inject_token, owner 938810)."""
-        # Windows proves the peer by WebView2 process ancestry (room/peer.py). macOS has no equivalent
-        # proof yet, so the exception below refuses the terminal rather than opening it to any local
-        # process (which could fetch the terminal page, and its token, from localhost).
+        # Windows proves the peer by WebView2 process ancestry (room/peer.py); macOS proves the WebKit helper
+        # is responsible to the frame that started this room. Any other caller is refused.
         try:
             pid = peer.owner_pid(self.client_address[1], self.server.server_address[1])
-            return pid is not None and peer.frame_owned(pid)[0]
+            if pid is None:
+                return False
+            return peer.frame_owned(pid)[0] if os.name == "nt" else peer.frame_owned_mac(pid, os.getppid())[0]
         except Exception:                 # the gate fails closed; the page still loads, tokenless
             return False
 

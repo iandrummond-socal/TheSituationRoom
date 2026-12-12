@@ -7,6 +7,7 @@ import json
 import os
 import socket
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -153,6 +154,76 @@ class VendorAncestor(unittest.TestCase):
         self.assertIsInstance(self.find(parents, info), str)
         info[300 - peer.MAX_HOPS] = (self.CLAUDE, 1)                # exactly MAX_HOPS parents up is still reached
         self.assertEqual(self.find(parents, info), (300 - peer.MAX_HOPS, 1, "claude.exe"))
+
+
+@unittest.skipUnless(os.name != "nt", "lsof is the POSIX socket table")
+class OwnerPidPosix(unittest.TestCase):
+    """The macOS owner lookup: lsof parsed with an injected table, plus one live loopback pair."""
+
+    def test_lsof_rows_are_read_as_pid_and_both_ports(self):
+        done = types.SimpleNamespace(returncode=0, stderr="", stdout=(
+            "p111\nn127.0.0.1:5000->127.0.0.1:8787\np222\nn127.0.0.1:5001->127.0.0.1:8787\nn*:9999\n"))
+        self.assertEqual(peer._lsof_rows(run=lambda *a, **k: done), [(111, 5000, 8787), (222, 5001, 8787)])
+
+    def test_only_one_owner_of_the_exact_pair_is_an_answer(self):
+        with mock.patch.object(peer, "_lsof_rows", return_value=[(111, 5000, 8787)]):
+            self.assertEqual(peer.owner_pid(5000, 8787), 111)
+            self.assertIsNone(peer.owner_pid(5000, 8788))
+        with mock.patch.object(peer, "_lsof_rows", return_value=[(111, 5000, 8787), (222, 5000, 8787)]):
+            self.assertIsNone(peer.owner_pid(5000, 8787))
+
+    def test_an_unavailable_or_failed_lsof_is_no_rows(self):
+        def boom(*args, **kwargs):
+            raise OSError("private sentinel")
+        self.assertEqual(peer._lsof_rows(run=boom), [])
+        self.assertEqual(peer._lsof_rows(run=lambda *a, **k: types.SimpleNamespace(returncode=2, stdout="", stderr="")), [])
+
+    def test_a_live_loopback_connection_resolves_to_its_own_process(self):
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        self.addCleanup(server.close)
+        port = server.getsockname()[1]
+        client = socket.create_connection(("127.0.0.1", port))
+        accepted, _ = server.accept()
+        self.addCleanup(accepted.close)
+        try:
+            self.assertEqual(peer.owner_pid(client.getsockname()[1], port), os.getpid())
+        finally:
+            client.close()
+
+
+class FrameOwnedMac(unittest.TestCase):
+    """macOS frame ownership: the WebKit helper's responsible process must be the frame that started the room."""
+
+    WEBKIT = ("/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/"
+              "com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking")
+
+    def check(self, pid=300, frame=100, responsible=lambda p: 100, image=lambda p: FrameOwnedMac.WEBKIT):
+        return peer.frame_owned_mac(pid, frame, responsible=responsible, image=image)
+
+    def test_a_webkit_helper_responsible_to_the_frame_passes(self):
+        self.assertEqual(self.check(), (True, ""))
+
+    def test_a_process_that_is_not_a_webkit_helper_is_refused(self):
+        ok, why = self.check(image=lambda p: "/usr/bin/python3")
+        self.assertFalse(ok)
+        self.assertIn("not a WebKit process", why)
+
+    def test_a_helper_responsible_to_another_app_is_refused(self):
+        ok, why = self.check(responsible=lambda p: 999)
+        self.assertFalse(ok)
+        self.assertIn("not under the cockpit frame", why)
+
+    def test_an_unreadable_lookup_an_absent_frame_or_no_owner_refuses(self):
+        def boom(pid):
+            raise OSError("private sentinel")
+
+        for kwargs in ({"responsible": boom}, {"image": boom}, {"frame": None}, {"frame": 0}, {"pid": None}, {"pid": 0}):
+            with self.subTest(kwargs=kwargs):
+                ok, why = self.check(**kwargs)
+                self.assertFalse(ok)
+                self.assertNotIn("sentinel", why)
 
 
 if __name__ == "__main__":

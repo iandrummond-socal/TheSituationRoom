@@ -1,15 +1,21 @@
 """Who is on the other end of a loopback connection (P21-60/62, REV 502999): the owning pid, read live from the OS, and whether that
-pid is a WebView2 process of the cockpit frame.
+pid belongs to the cockpit frame.
 
     owner_pid(client_port, server_port) -> the one pid owning the established 127.0.0.1 client socket, else None
-    frame_owned(pid)                    -> (True, "") or (False, why): `pid` is msedgewebview2.exe and an ancestor is the frame host
+    frame_owned(pid)                    -> (True, "") or (False, why): `pid` is msedgewebview2.exe and an ancestor is the frame host (Windows)
+    frame_owned_mac(pid, frame_pid)     -> (True, "") or (False, why): `pid` is a WebKit helper responsible to the frame (macOS)
     vendor_ancestor(pid, images)        -> (pid, creation time, image) of the nearest process at or above `pid` running any of `images`, else the why
 
-Both read the Windows TCP table and process list per call; nothing is cached, so a recycled pid is never trusted. The frame host is
+On Windows both read the TCP table and process list per call; nothing is cached, so a recycled pid is never trusted. The frame host is
 `<product_root>\\frame\\.venv\\Scripts\\pythonw.exe`, the exact path the launcher builds (frame_image); a lookalike
 frame tree elsewhere does not match. Every parent must have started no later than its child, so a pid the OS
 reused for an unrelated process breaks the chain. This proves a frame-owned process, not which page in it made the request: the
-caller adds the exact Origin (switchboard.py). Windows only, like the rest.
+caller adds the exact Origin (switchboard.py).
+
+On macOS the web view runs in com.apple.WebKit.* XPC helpers (the socket belongs to the Networking one) whose parent is launchd.
+`lsof` names the socket's owner, and the OS records the app that caused each helper as its responsible process; that must be the
+frame that started this room. The responsible-process lookup is a private Apple API with no public equivalent, so it is resolved at
+call time and an absent one refuses. Nothing is cached.
 """
 import ctypes
 import json
@@ -17,6 +23,7 @@ import os
 import pathlib
 import socket
 import struct
+import subprocess
 from ctypes import wintypes
 
 from . import machine_config
@@ -26,6 +33,7 @@ PROCESS_QUERY_LIMITED_INFORMATION, TH32CS_SNAPPROCESS = 0x1000, 2
 WEBVIEW_IMAGE = "msedgewebview2.exe"
 MAX_HOPS = 8
 INVALID_HANDLE = ctypes.c_void_p(-1).value      # CreateToolhelp32Snapshot's failure value
+LSOF = "/usr/sbin/lsof"
 
 
 def _normal(path):
@@ -67,8 +75,86 @@ def _tcp_rows():
 
 def owner_pid(client_port, server_port):
     """The pid owning the established client socket `client_port` -> `server_port`; None when there is not exactly one."""
-    pids = {pid for state, lport, rport, pid in _tcp_rows() if state == ESTABLISHED and lport == client_port and rport == server_port}
+    if os.name != "nt":
+        pids = {pid for pid, lport, rport in _lsof_rows() if lport == client_port and rport == server_port}
+    else:
+        pids = {pid for state, lport, rport, pid in _tcp_rows() if state == ESTABLISHED and lport == client_port and rport == server_port}
     return pids.pop() if len(pids) == 1 else None
+
+
+# ---- the macOS side: lsof names the socket's owner, and the responsible process names its app -------------------------
+def _lsof_rows(run=subprocess.run):
+    """-> [(pid, local port, remote port)] for every established TCP connection lsof lists for this user."""
+    try:
+        done = run([LSOF, "-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pn"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if done.returncode not in (0, 1):
+        return []
+    rows, pid = [], None
+    for line in (done.stdout or "").splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:]) if line[1:].isdigit() else None
+        elif line.startswith("n") and pid is not None:
+            local, _, remote = line[1:].partition("->")
+            try:
+                rows.append((pid, int(local.rsplit(":", 1)[1]), int(remote.rsplit(":", 1)[1])))
+            except (IndexError, ValueError):
+                continue
+    return rows
+
+
+def _symbol(name, restype, argtypes):
+    """A function from the process's global symbol table (libSystem and the dyld cache), or None. macOS hides these
+    libraries from dlopen by path, so the main image is the reliable handle."""
+    try:
+        function = getattr(ctypes.CDLL(None), name)
+    except (OSError, AttributeError):
+        return None
+    function.restype, function.argtypes = restype, argtypes
+    return function
+
+
+def _responsible(pid):
+    """The responsible process of `pid`: for a WebKit XPC helper, the app that owns the web view. A private Apple API
+    (Activity Monitor uses the same notion); an absent or failed one raises, and the gate refuses."""
+    function = _symbol("responsibility_get_pid_responsible_for_pid", ctypes.c_int32, [ctypes.c_int32])
+    if function is None:
+        raise OSError("responsible-process lookup unavailable")
+    value = function(pid)
+    if value <= 0:
+        raise OSError("responsible-process lookup failed")
+    return value
+
+
+def _image(pid):
+    """The executable path of `pid` (public libproc)."""
+    function = _symbol("proc_pidpath", ctypes.c_int, [ctypes.c_int32, ctypes.c_void_p, ctypes.c_uint32])
+    if function is None:
+        raise OSError("process path lookup unavailable")
+    buffer = ctypes.create_string_buffer(4096)
+    if function(pid, buffer, ctypes.sizeof(buffer)) <= 0:
+        raise OSError("process path lookup failed")
+    return buffer.value.decode("utf-8", "replace")
+
+
+def frame_owned_mac(pid, frame_pid, responsible=_responsible, image=_image):
+    """-> (True, "") when `pid` is the WebKit helper serving the frame's web view, else (False, the reason).
+
+    `frame_pid` is the process that started this room (the frame spawns it), so a room started any other way has no
+    frame to prove and refuses. Any unreadable lookup refuses; nothing here can allow a wrong peer."""
+    if type(pid) is not int or pid <= 0 or type(frame_pid) is not int or frame_pid <= 0:
+        return False, "no single process owns the connection, or the room has no frame parent"
+    try:
+        path, owner = image(pid), responsible(pid)
+    except Exception:                    # noqa: BLE001: an unavailable private lookup fails closed
+        return False, "the peer's process information is unreadable"
+    if not isinstance(path, str) or "/com.apple.WebKit." not in path:
+        return False, "the calling process is not a WebKit process"
+    if owner != frame_pid:
+        return False, "the calling process is not under the cockpit frame"
+    return True, ""
+
 
 
 def _parents():
