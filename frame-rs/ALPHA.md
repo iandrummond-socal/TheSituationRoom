@@ -6,7 +6,8 @@ Nothing needs to be installed first, but read the two setup notes before opening
 ## Requirements
 
 - A Mac on macOS 12 or later: **Apple Silicon** or **Intel**. Download the build for your
-  Mac (`arm64` or `intel`).
+  Mac (`arm64` or `intel`), or the `universal` one if you are unsure: it runs on both,
+  but it is about twice the size.
 - The app is **ad-hoc signed, not notarized**, so Gatekeeper will object the first time.
 
 ## Open it
@@ -48,7 +49,8 @@ rm -rf "/Applications/The Rust Room.app"
   bundled launch); a room started from a shell refuses it.
 - The push broker's Windows-only verbs (`update`, `inventory`) are ported, but the
   account/Keychain setup is a separate admin step.
-- The Intel build runs under Rosetta only on Apple Silicon; it is native on Intel.
+- The Intel build runs under Rosetta only on Apple Silicon; it is native on Intel. The
+  universal build carries both.
 - No auto-update: a new build is a new app.
 
 Report problems with: what you did, what you expected, what happened, and any text in

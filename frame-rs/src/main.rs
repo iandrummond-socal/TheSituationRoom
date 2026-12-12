@@ -53,7 +53,7 @@ const WINDOW_FILE: &str = "window.json";
 const DEFAULT_SIZE: (f64, f64) = (1280.0, 860.0);
 
 /// The alpha tag without the leading v (`v0.1.0-alpha.3` is published as this). Must match the published release.
-const APP_VERSION: &str = "0.1.0-alpha.3";
+const APP_VERSION: &str = "0.1.0-alpha.4";
 
 /// The latest published release: `--check-update` reads its `tag_name` and nothing else.
 const RELEASES_URL: &str = "https://api.github.com/repos/iandrummond-socal/the-rust-room-alpha/releases/latest";
@@ -1285,11 +1285,11 @@ mod tests {
 
     #[test]
     fn the_update_line_is_json_from_a_release_body() {
-        let body = r#"{"tag_name": "v0.1.0-alpha.4", "name": "Alpha 4"}"#;
+        let body = r#"{"tag_name": "v9.9.9-alpha.9", "name": "A later alpha"}"#;
         let value: serde_json::Value =
             serde_json::from_str(&update_line(latest_from_release_json(body).as_deref())).unwrap();
         assert_eq!(value["current"], APP_VERSION);
-        assert_eq!(value["latest"], "v0.1.0-alpha.4");
+        assert_eq!(value["latest"], "v9.9.9-alpha.9");
         assert_eq!(value["newer"], true);
 
         let failed: serde_json::Value = serde_json::from_str(&update_line(None)).unwrap();

@@ -1,19 +1,24 @@
 #!/bin/sh
-# The Rust Room, as a macOS app: build the shell for one architecture, bundle a matching relocatable Python and
-# the room source, wrap it with an icon, sign it ad hoc, and say where it is.
+# The Rust Room, as a macOS app: build the shell for one architecture (or both), bundle matching
+# relocatable Python runtimes and the room source, wrap it with an icon, sign it ad hoc, and say where it is.
 #
 #     frame-rs/bundle.sh                                      -> dist/<host arch>/The Rust Room.app
 #     frame-rs/bundle.sh --arch x86_64 --python <intel python>
+#     frame-rs/bundle.sh --arch universal --python <arm python> --python-intel <intel python>
 #     frame-rs/bundle.sh --sign "Developer ID Application: Name (TEAM)"
 #     frame-rs/bundle.sh --sign ... --notarize <keychain-profile>
 #     open "dist/arm64/The Rust Room.app"
 #
-# One app per architecture, so each download stays as small as it can: the runtime is the bulk of it and an
-# arm64 runtime cannot run on Intel. The default is the host architecture. The Python runtime is a standalone
-# (python-build-standalone) install, found with --python, PYTHON_RUNTIME, or `uv python find 3.13`; a cross
-# architecture needs an explicit one (uv only fetches its own host's). The room source is room/, web/ and
-# pushbroker/ from this checkout; the owner's canon/ and profiles are NOT copied. The launcher runs the bundled
-# interpreter against the bundled source, so the app needs no Python and no checkout on the receiving machine.
+# The per-architecture app carries only the runtime its Mac can run, so each download stays small (arm64
+# cannot run on Intel and the other way round). `universal` builds one app for both: the shell is a real
+# universal binary (lipo) and the launcher picks the matching runtime with `uname -m`. It is about twice
+# the download, for distribution where one file matters more than size.
+#
+# The Python runtimes are standalone (python-build-standalone) installs, found with --python /
+# --python-intel, PYTHON_RUNTIME / PYTHON_RUNTIME_INTEL, or `uv python find 3.13` for the host
+# architecture. The room source is room/, web/ and pushbroker/ from this checkout; the owner's canon/
+# and profiles are NOT copied. The launcher runs a bundled interpreter against the bundled source, so the
+# app needs no Python and no checkout on the receiving machine.
 #
 # No notarization by default: this is an app for handing to someone to try, signed ad hoc. A quarantined
 # copy still meets Gatekeeper ("unidentified developer"): right-click, Open, or move it to /Applications
@@ -26,26 +31,29 @@ cd "$here"
 
 arch=$(uname -m)
 python=${PYTHON_RUNTIME:-}
+python_intel=${PYTHON_RUNTIME_INTEL:-}
 sign=${SIGN_IDENTITY:-}
 notary=${NOTARY_PROFILE:-}
 while [ $# -gt 0 ]; do
     case "$1" in
         --arch) arch=$2; shift 2 ;;
         --python) python=$2; shift 2 ;;
+        --python-intel) python_intel=$2; shift 2 ;;
         --sign) sign=$2; shift 2 ;;
         --notarize) notary=$2; shift 2 ;;
         *) echo "bundle: unknown argument $1" >&2; exit 2 ;;
     esac
 done
+case "$arch" in
+    arm64) targets="aarch64-apple-darwin" ;;
+    x86_64) targets="x86_64-apple-darwin" ;;
+    universal) targets="aarch64-apple-darwin x86_64-apple-darwin" ;;
+    *) echo "bundle: --arch takes arm64, x86_64 or universal, got $arch" >&2; exit 2 ;;
+esac
 if [ -n "$notary" ] && [ -z "$sign" ]; then
     echo "bundle: --notarize needs --sign with a Developer ID identity" >&2
     exit 2
 fi
-case "$arch" in
-    arm64) target=aarch64-apple-darwin ;;
-    x86_64) target=x86_64-apple-darwin ;;
-    *) echo "bundle: --arch takes arm64 or x86_64, got $arch" >&2; exit 2 ;;
-esac
 
 # A shell started outside an interactive login may not have ~/.cargo/bin on PATH.
 if command -v cargo >/dev/null 2>&1; then cargo=cargo; else cargo="$HOME/.cargo/bin/cargo"; fi
@@ -53,29 +61,41 @@ if [ ! -x "$cargo" ]; then
     echo "bundle: cargo not found (looked on PATH and in ~/.cargo/bin)" >&2
     exit 1
 fi
-if ! "$cargo" build --release --target "$target"; then
-    echo "bundle: the $target target is missing (rustup target add $target)" >&2
-    exit 1
-fi
+for target in $targets; do
+    if ! "$cargo" build --release --target "$target"; then
+        echo "bundle: the $target target is missing (rustup target add $target)" >&2
+        exit 1
+    fi
+done
 
 # A relocatable interpreter of the same architecture: its own tree, linked only against system frameworks.
 if [ -z "$python" ] && command -v uv >/dev/null 2>&1; then
     python=$(uv python find 3.13 2>/dev/null || true)
 fi
-if [ -z "$python" ] || [ ! -x "$python" ]; then
-    echo "bundle: no standalone Python runtime (set PYTHON_RUNTIME, or install one with uv python install 3.13)" >&2
-    exit 1
-fi
-python=$(cd "$(dirname "$python")" && pwd)/$(basename "$python")
-python_root=$(cd "$(dirname "$python")/.." && pwd)
-if [ ! -d "$python_root/lib" ]; then
-    echo "bundle: $python is not a standalone runtime (no lib/ beside bin/)" >&2
-    exit 1
-fi
-want=$([ "$arch" = arm64 ] && echo arm64 || echo x86_64)
-if ! file -b "$python" | grep -q "$want"; then
-    echo "bundle: $python is not a $arch runtime (pass --python with a $arch standalone Python)" >&2
-    exit 1
+resolve_runtime() {
+    runtime=$1
+    want=$2
+    if [ -z "$runtime" ] || [ ! -x "$runtime" ]; then
+        echo "bundle: no standalone Python runtime for $want (pass --python/--python-intel or set PYTHON_RUNTIME)" >&2
+        return 1
+    fi
+    runtime=$(cd "$(dirname "$runtime")" && pwd)/$(basename "$runtime")
+    root=$(cd "$(dirname "$runtime")/.." && pwd)
+    if [ ! -d "$root/lib" ]; then
+        echo "bundle: $runtime is not a standalone runtime (no lib/ beside bin/)" >&2
+        return 1
+    fi
+    if ! file -b "$runtime" | grep -q "$want"; then
+        echo "bundle: $runtime is not a $want runtime" >&2
+        return 1
+    fi
+    echo "$root"
+}
+if [ "$arch" = universal ]; then
+    python_root=$(resolve_runtime "$python" arm64)
+    python_intel_root=$(resolve_runtime "$python_intel" x86_64)
+else
+    python_root=$(resolve_runtime "$python" "$([ "$arch" = arm64 ] && echo arm64 || echo x86_64)")
 fi
 
 app="$here/dist/$arch/The Rust Room.app"
@@ -99,11 +119,21 @@ if [ ! -f "$here/dist/AppIcon.icns" ]; then
 fi
 cp "$here/dist/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 
-cp "$here/target/$target/release/frame-rs" "$app/Contents/MacOS/frame-rs"
+if [ "$arch" = universal ]; then
+    lipo -create "$here/target/aarch64-apple-darwin/release/frame-rs" \
+        "$here/target/x86_64-apple-darwin/release/frame-rs" -output "$app/Contents/MacOS/frame-rs"
+else
+    cp "$here/target/$targets/release/frame-rs" "$app/Contents/MacOS/frame-rs"
+fi
 
-# The interpreter, whole. ditto keeps the runtime's own links and (already ad-hoc) signatures intact.
+# The interpreter(s), whole. ditto keeps the runtime's own links and (already ad-hoc) signatures intact.
 resources="$app/Contents/Resources"
-ditto "$python_root" "$resources/python"
+if [ "$arch" = universal ]; then
+    ditto "$python_root" "$resources/python-arm64"
+    ditto "$python_intel_root" "$resources/python-x86_64"
+else
+    ditto "$python_root" "$resources/python"
+fi
 
 # The room source, without caches or a JavaScript dependency tree. canon/ is the owner's, never shipped.
 mkdir -p "$resources/room-src"
@@ -115,7 +145,21 @@ find "$resources/room-src" -name node_modules -type d -prune -exec rm -rf {} + 2
 
 # A bundled app is started from Finder, where there is no working directory and no flags: the launcher supplies
 # them, and a PATH for the vendor CLIs a Finder launch would not have.
-cat > "$app/Contents/MacOS/launch" <<'LAUNCH'
+if [ "$arch" = universal ]; then
+    cat > "$app/Contents/MacOS/launch" <<'LAUNCH'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+resources=$(cd "$here/../Resources" && pwd)
+PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+export PATH
+case "$(uname -m)" in
+    arm64) python="$resources/python-arm64/bin/python3" ;;
+    *) python="$resources/python-x86_64/bin/python3" ;;
+esac
+exec "$here/frame-rs" --spawn --project-root "$resources/room-src" --python "$python" "$@"
+LAUNCH
+else
+    cat > "$app/Contents/MacOS/launch" <<'LAUNCH'
 #!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 resources=$(cd "$here/../Resources" && pwd)
@@ -123,6 +167,7 @@ PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 export PATH
 exec "$here/frame-rs" --spawn --project-root "$resources/room-src" --python "$resources/python/bin/python3" "$@"
 LAUNCH
+fi
 chmod +x "$app/Contents/MacOS/launch"
 
 cat > "$app/Contents/Info.plist" <<'PLIST'
@@ -156,13 +201,15 @@ if [ -n "$sign" ]; then
         echo "bundle: $entitlements is missing" >&2
         exit 1
     fi
-    find "$resources/python" -type f \( -name "*.so" -o -name "*.dylib" -o -path "*/bin/*" \) -print |
-        while IFS= read -r file; do
-            if file -b "$file" | grep -q "Mach-O"; then
-                codesign --force --timestamp --options runtime --entitlements "$entitlements" \
-                    --sign "$sign" "$file" >/dev/null || exit 1
-            fi
-        done
+    for runtime in "$resources"/python*; do
+        find "$runtime" -type f \( -name "*.so" -o -name "*.dylib" -o -path "*/bin/*" \) -print |
+            while IFS= read -r file; do
+                if file -b "$file" | grep -q "Mach-O"; then
+                    codesign --force --timestamp --options runtime --entitlements "$entitlements" \
+                        --sign "$sign" "$file" >/dev/null || exit 1
+                fi
+            done
+    done
     codesign --force --timestamp --options runtime --sign "$sign" "$app/Contents/MacOS/frame-rs"
     codesign --force --timestamp --options runtime --sign "$sign" "$app/Contents/MacOS/launch"
     codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$sign" "$app"
