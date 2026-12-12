@@ -4,6 +4,8 @@
 #
 #     frame-rs/bundle.sh                                      -> dist/<host arch>/The Rust Room.app
 #     frame-rs/bundle.sh --arch x86_64 --python <intel python>
+#     frame-rs/bundle.sh --sign "Developer ID Application: Name (TEAM)"
+#     frame-rs/bundle.sh --sign ... --notarize <keychain-profile>
 #     open "dist/arm64/The Rust Room.app"
 #
 # One app per architecture, so each download stays as small as it can: the runtime is the bulk of it and an
@@ -13,8 +15,10 @@
 # pushbroker/ from this checkout; the owner's canon/ and profiles are NOT copied. The launcher runs the bundled
 # interpreter against the bundled source, so the app needs no Python and no checkout on the receiving machine.
 #
-# No notarization: this is an app for handing to someone to try, signed ad hoc. A quarantined copy still meets
-# Gatekeeper ("unidentified developer"): right-click, Open, or move it to /Applications and clear the quarantine.
+# No notarization by default: this is an app for handing to someone to try, signed ad hoc. A quarantined
+# copy still meets Gatekeeper ("unidentified developer"): right-click, Open, or move it to /Applications
+# and clear the quarantine. Pass --sign with a Developer ID and --notarize with a notarytool keychain
+# profile to make a copy that opens without that.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
@@ -22,13 +26,21 @@ cd "$here"
 
 arch=$(uname -m)
 python=${PYTHON_RUNTIME:-}
+sign=${SIGN_IDENTITY:-}
+notary=${NOTARY_PROFILE:-}
 while [ $# -gt 0 ]; do
     case "$1" in
         --arch) arch=$2; shift 2 ;;
         --python) python=$2; shift 2 ;;
+        --sign) sign=$2; shift 2 ;;
+        --notarize) notary=$2; shift 2 ;;
         *) echo "bundle: unknown argument $1" >&2; exit 2 ;;
     esac
 done
+if [ -n "$notary" ] && [ -z "$sign" ]; then
+    echo "bundle: --notarize needs --sign with a Developer ID identity" >&2
+    exit 2
+fi
 case "$arch" in
     arm64) target=aarch64-apple-darwin ;;
     x86_64) target=x86_64-apple-darwin ;;
@@ -134,9 +146,35 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-# Ad hoc: enough for this machine to run what it just built. Not a notarization. Signing the shell and the bundle
+# Ad hoc by default: enough for this machine to run what it just built. Signing the shell and the bundle
 # shallow keeps the runtime's own signatures on its many binaries; --deep would rewrite all of them.
-if command -v codesign >/dev/null 2>&1; then
+# With --sign (a Developer ID), every Mach-O in the runtime is signed bottom-up under the hardened runtime,
+# then the bundle; --notarize submits it and staples the ticket.
+if [ -n "$sign" ]; then
+    entitlements="$here/entitlements.plist"
+    if [ ! -f "$entitlements" ]; then
+        echo "bundle: $entitlements is missing" >&2
+        exit 1
+    fi
+    find "$resources/python" -type f \( -name "*.so" -o -name "*.dylib" -o -path "*/bin/*" \) -print |
+        while IFS= read -r file; do
+            if file -b "$file" | grep -q "Mach-O"; then
+                codesign --force --timestamp --options runtime --entitlements "$entitlements" \
+                    --sign "$sign" "$file" >/dev/null || exit 1
+            fi
+        done
+    codesign --force --timestamp --options runtime --sign "$sign" "$app/Contents/MacOS/frame-rs"
+    codesign --force --timestamp --options runtime --sign "$sign" "$app/Contents/MacOS/launch"
+    codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$sign" "$app"
+    codesign --verify --deep --strict --verbose=2 "$app"
+    if [ -n "$notary" ]; then
+        archive="$here/dist/$arch/notarize.zip"
+        ditto -c -k --keepParent "$app" "$archive"
+        xcrun notarytool submit "$archive" --keychain-profile "$notary" --wait
+        xcrun stapler staple "$app"
+        rm -f "$archive"
+    fi
+elif command -v codesign >/dev/null 2>&1; then
     codesign --force --sign - "$app/Contents/MacOS/frame-rs" >/dev/null 2>&1 || echo "bundle: ad-hoc signing the shell failed" >&2
     codesign --force --sign - "$app" >/dev/null 2>&1 || echo "bundle: ad-hoc signing failed; the app still runs here" >&2
 fi

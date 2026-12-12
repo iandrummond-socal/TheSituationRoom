@@ -282,6 +282,15 @@ It is ad-hoc signed, not notarized: a quarantined copy meets Gatekeeper and must
 right-clicked open (or de-quarantined). `frame-rs/ALPHA.md` is the note to hand a tester,
 including the uninstall.
 
+To distribute without that dance, `bundle.sh --sign "Developer ID Application: ..."
+--notarize <keychain-profile>` signs every Mach-O in the Python runtime with the hardened
+runtime and `frame-rs/entitlements.plist`, signs the bundle, submits it with
+`notarytool --wait`, and staples the ticket. It needs an Apple developer certificate and
+a stored notary profile (`xcrun notarytool store-credentials`), so the signed path is
+written but cannot be exercised on this machine. One open doubt: the bundle's main
+executable is the `launch` shell script, and notarization may reject a non-Mach-O one;
+moving the launcher defaults into `frame-rs` would settle it.
+
 ### The switchboard after a reboot
 
 `room.launchd` is the macOS counterpart of the product's Windows task: a `LaunchAgents` plist that
